@@ -1,0 +1,7 @@
+# Fin de línea LF en el repositorio y en la copia de trabajo, también en Windows:
+# la app se compila y se sirve en Linux, y así git no avisa en cada commit.
+* text=auto eol=lf
+
+# Las imágenes y las fuentes son binarias: git no toca sus bytes.
+*.png binary
+*.woff2 binary

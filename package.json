@@ -1,0 +1,23 @@
+{
+  "name": "monitor-serie",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Monitor serie en el navegador: mirá y mandá datos por el puerto serie de tu placa, sin instalar nada.",
+  "license": "MIT",
+  "author": "Maximiliano Simonazzi",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "astro": "astro"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "@astrojs/vue": "6.0.1",
+    "astro": "6.0.5",
+    "vue": "3.5.30"
+  }
+}

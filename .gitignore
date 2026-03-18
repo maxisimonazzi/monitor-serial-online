@@ -1,0 +1,19 @@
+# Dependencias y compilación
+node_modules/
+dist/
+.astro/
+
+# Sistema y editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+
+# Configuración local
+.env
+
+# Material de trabajo que no se publica
+bocetos/
+docs/
+pruebas/
