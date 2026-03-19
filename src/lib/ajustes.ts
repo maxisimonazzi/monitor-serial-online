@@ -1,0 +1,115 @@
+// Lo que el monitor recuerda entre visitas, en el almacenamiento del navegador (no sale de tu compu).
+// Todo lo que se lee se revisa: si algo vino roto o de una versión vieja, se usa el valor de siempre.
+
+import type { Fin } from './envio.ts';
+import type { Opciones, Senales } from './puerto.ts';
+import type { TipoReset } from './reset.ts';
+import type { Hora, Modo } from './vista-consola.ts';
+
+export type Vista = Modo | 'grafico';
+
+export interface Ajustes {
+  opciones: Opciones;
+  senales: Senales;
+  reset: TipoReset;
+  vista: Vista;
+  hora: Hora;
+  fin: Fin;
+}
+
+export interface Comando {
+  id: string;
+  nombre: string;
+  texto: string;
+  fin: Fin;
+}
+
+export const VELOCIDADES = [300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 74880, 115200, 230400, 250000, 460800, 500000, 921600, 1000000, 2000000];
+
+export const AJUSTES_INICIALES: Ajustes = {
+  opciones: { baudios: 115200, datos: 8, paridad: 'none', parada: 1, flujo: 'none' },
+  senales: { dtr: true, rts: true },
+  reset: 'arduino',
+  vista: 'texto',
+  hora: 'reloj',
+  fin: 'lf',
+};
+
+export const COMANDOS_DE_EJEMPLO: Comando[] = [
+  { id: 'ejemplo-1', nombre: 'Prueba AT', texto: 'AT', fin: 'crlf' },
+  { id: 'ejemplo-2', nombre: 'Ayuda', texto: 'help', fin: 'lf' },
+];
+
+const PREFIJO = 'monitor-serie:';
+
+const uno = <T>(valor: unknown, validos: readonly T[], porDefecto: T): T =>
+  validos.includes(valor as T) ? (valor as T) : porDefecto;
+
+export function velocidadValida(n: unknown): n is number {
+  return typeof n === 'number' && Number.isInteger(n) && n >= 50 && n <= 20_000_000;
+}
+
+export function revisarAjustes(x: unknown): Ajustes {
+  const a = (x ?? {}) as Partial<Record<keyof Ajustes, Record<string, unknown> | string>>;
+  const op = (typeof a.opciones === 'object' ? a.opciones : {}) as Record<string, unknown>;
+  const se = (typeof a.senales === 'object' ? a.senales : {}) as Record<string, unknown>;
+  const ini = AJUSTES_INICIALES;
+  return {
+    opciones: {
+      baudios: velocidadValida(op.baudios) ? op.baudios : ini.opciones.baudios,
+      datos: uno(op.datos, [7, 8] as const, ini.opciones.datos),
+      paridad: uno(op.paridad, ['none', 'even', 'odd'] as const, ini.opciones.paridad),
+      parada: uno(op.parada, [1, 2] as const, ini.opciones.parada),
+      flujo: uno(op.flujo, ['none', 'hardware'] as const, ini.opciones.flujo),
+    },
+    senales: {
+      dtr: typeof se.dtr === 'boolean' ? se.dtr : ini.senales.dtr,
+      rts: typeof se.rts === 'boolean' ? se.rts : ini.senales.rts,
+    },
+    reset: uno(a.reset, ['arduino', 'esp32'] as const, ini.reset),
+    vista: uno(a.vista, ['texto', 'hex', 'grafico'] as const, ini.vista),
+    hora: uno(a.hora, ['no', 'reloj', 'delta'] as const, ini.hora),
+    fin: uno(a.fin, ['nada', 'lf', 'cr', 'crlf'] as const, ini.fin),
+  };
+}
+
+export function revisarComandos(x: unknown): Comando[] {
+  if (!Array.isArray(x)) return COMANDOS_DE_EJEMPLO.map((c) => ({ ...c }));
+  const vistos = new Set<string>();
+  const lista: Comando[] = [];
+  for (const c of x as Record<string, unknown>[]) {
+    if (!c || typeof c.nombre !== 'string' || typeof c.texto !== 'string') continue;
+    let id = typeof c.id === 'string' && c.id ? c.id : nuevoId();
+    if (vistos.has(id)) id = nuevoId();
+    vistos.add(id);
+    lista.push({ id, nombre: c.nombre.slice(0, 80), texto: c.texto.slice(0, 4096), fin: uno(c.fin, ['nada', 'lf', 'cr', 'crlf'] as const, 'lf') });
+  }
+  return lista;
+}
+
+export function revisarHistorial(x: unknown): string[] {
+  return Array.isArray(x) ? x.filter((t): t is string => typeof t === 'string').slice(-100) : [];
+}
+
+export function nuevoId(): string {
+  return globalThis.crypto?.randomUUID?.() ?? `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function leer<T>(clave: string, revisar: (x: unknown) => T): T {
+  let crudo: unknown = undefined;
+  try {
+    const texto = localStorage.getItem(PREFIJO + clave);
+    if (texto !== null) crudo = JSON.parse(texto);
+  } catch {
+    // almacenamiento bloqueado o dato roto: se usa el valor de siempre
+  }
+  return revisar(crudo);
+}
+
+export function guardar(clave: string, valor: unknown): void {
+  try {
+    localStorage.setItem(PREFIJO + clave, JSON.stringify(valor));
+  } catch {
+    // sin lugar o bloqueado: el monitor anda igual, solo que no recuerda
+  }
+}

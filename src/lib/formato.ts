@@ -1,0 +1,59 @@
+// Cómo se escriben horas, tamaños y bytes en pantalla.
+
+const dos = (n: number) => String(n).padStart(2, '0');
+const tres = (n: number) => String(n).padStart(3, '0');
+
+const enteros = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
+const unDecimal = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+/** Hora local con milésimas: 14:03:21.005 */
+export function horaReloj(t: number): string {
+  const d = new Date(t);
+  return `${dos(d.getHours())}:${dos(d.getMinutes())}:${dos(d.getSeconds())}.${tres(d.getMilliseconds())}`;
+}
+
+/** Tiempo desde la línea anterior, en segundos con milésimas: +0,501 */
+export function horaDelta(ms: number): string {
+  const total = Math.max(0, Math.round(ms));
+  return `+${Math.floor(total / 1000)},${tres(total % 1000)}`;
+}
+
+export function entero(n: number): string {
+  return enteros.format(n);
+}
+
+/** 36 B, 48,2 kB, 1,3 MB (múltiplos de 1000, como los muestra el sistema) */
+export function tamano(bytes: number): string {
+  if (bytes < 1000) return `${bytes} B`;
+  if (bytes < 1e6) return `${unDecimal.format(bytes / 1e3)} kB`;
+  if (bytes < 1e9) return `${unDecimal.format(bytes / 1e6)} MB`;
+  return `${unDecimal.format(bytes / 1e9)} GB`;
+}
+
+const HEX = Array.from({ length: 256 }, (_, b) => b.toString(16).toUpperCase().padStart(2, '0'));
+
+/** Una fila de la vista hex: los bytes separados por espacio (con un espacio más a la mitad) y su ASCII. */
+export function filaHex(bytes: Uint8Array, porFila: number): { hex: string; ascii: string } {
+  let hex = '';
+  let ascii = '';
+  for (let i = 0; i < bytes.length; i++) {
+    if (i > 0) hex += i === porFila / 2 ? '  ' : ' ';
+    const b = bytes[i];
+    hex += HEX[b];
+    ascii += b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : '·';
+  }
+  return { hex, ascii };
+}
+
+/** Posición en el flujo recibido, en hex de al menos 6 cifras */
+export function posicionHex(n: number): string {
+  return n.toString(16).toUpperCase().padStart(6, '0');
+}
+
+/** Nombre de archivo con fecha y hora: monitor-serie-2026-03-16_22-05-41.txt */
+export function nombreArchivo(prefijo: string, extension: string, t = Date.now()): string {
+  const d = new Date(t);
+  const fecha = `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
+  const hora = `${dos(d.getHours())}-${dos(d.getMinutes())}-${dos(d.getSeconds())}`;
+  return `${prefijo}-${fecha}_${hora}.${extension}`;
+}

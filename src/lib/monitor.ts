@@ -1,0 +1,354 @@
+// El que une todo: el puerto, el registro, la consola, el gráfico y los LEDs.
+// Vue maneja los botones; lo que pasa muchas veces por segundo se hace acá, sin pasar por Vue.
+
+import { describirPuerto } from './adaptadores.ts';
+import type { Vista } from './ajustes.ts';
+import { textoParaExportar, bajarArchivo } from './exportar.ts';
+import { nombreArchivo } from './formato.ts';
+import { ahora, hayWebSerial, Puerto, resumen, type Entradas, type Opciones, type Senales } from './puerto.ts';
+import { Registro } from './registro.ts';
+import { resetear, RESETS, type TipoReset } from './reset.ts';
+import { leerValores, Series } from './series.ts';
+import { VistaConsola, type Hora } from './vista-consola.ts';
+import { VistaGrafico } from './vista-grafico.ts';
+
+export type Estado = 'sin-soporte' | 'desconectado' | 'abriendo' | 'conectado' | 'cerrando';
+
+export interface AvisosMonitor {
+  estado(estado: Estado): void;
+  puerto(nombre: string, id: string): void;
+  /** Un problema para mostrar al lado del estado; '' lo borra. */
+  error(texto: string): void;
+  seguimiento(siguiendo: boolean): void;
+  entradas(entradas: Entradas | null): void;
+}
+
+const ERRORES_DE_LINEA: Record<string, string> = {
+  ParityError: 'Error de paridad: revisá que la paridad sea la misma que en la placa',
+  FramingError: 'Error de trama: revisá la velocidad y los bits',
+  BufferOverrunError: 'Se perdieron datos: llegaron más rápido de lo que se podían leer',
+  BreakError: 'La placa mandó una señal de break',
+};
+
+function mensajeDeApertura(e: unknown): string {
+  const nombre = (e as DOMException)?.name;
+  if (nombre === 'InvalidStateError') return 'El puerto ya está abierto en esta página';
+  if (nombre === 'NetworkError' || nombre === 'NotReadableError') {
+    return 'No se pudo abrir el puerto: puede que lo esté usando otro programa (el IDE de Arduino, otra pestaña)';
+  }
+  return `No se pudo abrir el puerto (${(e as Error)?.message ?? nombre ?? 'error desconocido'})`;
+}
+
+export class Monitor {
+  readonly registro = new Registro();
+  readonly series = new Series();
+  private readonly puerto: Puerto;
+  private readonly avisos: AvisosMonitor;
+  private estado: Estado;
+  private operacion: Promise<unknown> = Promise.resolve();
+
+  private consola: VistaConsola | null = null;
+  private grafico: VistaGrafico | null = null;
+  private vista: Vista = 'texto';
+  private pedidoGrafico = 0;
+  private relojGrafico = 0;
+  private pausadoEn = 0;
+
+  private ledRx: HTMLElement | null = null;
+  private ledTx: HTMLElement | null = null;
+  private ultimoRx = 0;
+  private ultimoTx = 0;
+  private apagarLeds = 0;
+
+  private sondeo = 0;
+  private fallasSondeo = 0;
+  private ultimoErrorLinea = { nombre: '', t: 0 };
+
+  constructor(avisos: AvisosMonitor) {
+    this.avisos = avisos;
+    this.estado = hayWebSerial() ? 'desconectado' : 'sin-soporte';
+    this.puerto = new Puerto({
+      datos: (bytes, t) => this.alRecibir(bytes, t),
+      errorLinea: (nombre) => this.alErrorDeLinea(nombre),
+      perdido: (detalle) => this.alPerder(detalle),
+    });
+    this.registro.alCompletar = (t, texto) => {
+      const valores = leerValores(texto);
+      if (valores) this.series.agregar(t, valores);
+    };
+  }
+
+  get estadoActual(): Estado {
+    return this.estado;
+  }
+
+  montar(salida: HTMLElement, lienzo: HTMLCanvasElement, leds: { rx: HTMLElement; tx: HTMLElement }): void {
+    this.consola = new VistaConsola(salida, this.registro);
+    this.consola.alCambiarSeguimiento = (siguiendo) => {
+      this.pausadoEn = siguiendo ? 0 : ahora();
+      this.avisos.seguimiento(siguiendo);
+      if (siguiendo) this.pedirGrafico();
+    };
+    this.grafico = new VistaGrafico(lienzo, this.series);
+    this.ledRx = leds.rx;
+    this.ledTx = leds.tx;
+    this.avisos.estado(this.estado);
+  }
+
+  destruir(): void {
+    this.consola?.destruir();
+    clearInterval(this.sondeo);
+    clearInterval(this.relojGrafico);
+    clearTimeout(this.apagarLeds);
+    if (this.pedidoGrafico) cancelAnimationFrame(this.pedidoGrafico);
+    void this.puerto.cerrar();
+  }
+
+  // ---------- Conexión ----------
+
+  /** Las operaciones del puerto van de a una: si se cambia la velocidad dos veces seguidas, se esperan. */
+  private enFila<T>(tarea: () => Promise<T>): Promise<T> {
+    const siguiente = this.operacion.then(tarea, tarea);
+    this.operacion = siguiente.catch(() => {});
+    return siguiente;
+  }
+
+  private ponerEstado(estado: Estado): void {
+    this.estado = estado;
+    this.avisos.estado(estado);
+  }
+
+  conectar(op: Opciones, senales: Senales): Promise<void> {
+    return this.enFila(async () => {
+      if (this.estado !== 'desconectado') return;
+      let port: SerialPort | null;
+      try {
+        port = await this.puerto.elegir();
+      } catch (e) {
+        this.avisos.error(`No se pudo pedir el puerto (${(e as Error).message})`);
+        return;
+      }
+      if (!port) return;
+      await this.abrir(port, op, senales, 'Conectado');
+    });
+  }
+
+  private async abrir(port: SerialPort, op: Opciones, senales: Senales, que: string): Promise<void> {
+    this.ponerEstado('abriendo');
+    this.avisos.error('');
+    try {
+      await this.puerto.abrir(port, op, senales);
+    } catch (e) {
+      const mensaje = mensajeDeApertura(e);
+      this.registro.agregarAviso(mensaje, ahora(), true);
+      this.pedirDibujo();
+      this.avisos.error(mensaje);
+      this.ponerEstado('desconectado');
+      return;
+    }
+    const { nombre, id } = describirPuerto(this.puerto.info());
+    this.avisos.puerto(nombre, id);
+    this.registro.agregarAviso(`${que} a ${nombre}${id ? ` (${id})` : ''} · ${resumen(op)}`, ahora());
+    this.pedirDibujo();
+    this.ponerEstado('conectado');
+    this.empezarSondeo();
+  }
+
+  desconectar(): Promise<void> {
+    return this.enFila(async () => {
+      if (this.estado !== 'conectado') return;
+      this.ponerEstado('cerrando');
+      this.pararSondeo();
+      await this.puerto.cerrar();
+      this.registro.agregarAviso('Puerto cerrado', ahora());
+      this.pedirDibujo();
+      this.ponerEstado('desconectado');
+    });
+  }
+
+  /** Aplica otras opciones con el puerto abierto: se cierra y se vuelve a abrir. */
+  reabrir(op: Opciones, senales: Senales): Promise<void> {
+    return this.enFila(async () => {
+      const port = this.puerto.elegido;
+      if (this.estado !== 'conectado' || !port) return;
+      this.ponerEstado('abriendo');
+      this.pararSondeo();
+      await this.puerto.cerrar();
+      await this.abrir(port, op, senales, 'Reabierto');
+    });
+  }
+
+  async senales(s: Senales): Promise<void> {
+    if (this.estado !== 'conectado') return;
+    try {
+      await this.puerto.senales(s);
+    } catch {
+      this.avisos.error('El adaptador no dejó cambiar DTR o RTS');
+    }
+  }
+
+  resetear(tipo: TipoReset, actuales: Senales): Promise<void> {
+    return this.enFila(async () => {
+      if (this.estado !== 'conectado') return;
+      this.registro.agregarAviso(`Reset (${RESETS[tipo].nombre})`, ahora());
+      this.pedirDibujo();
+      try {
+        await resetear(tipo, this.puerto, actuales);
+      } catch {
+        this.avisos.error('El adaptador no dejó mover DTR o RTS para el reset');
+      }
+    });
+  }
+
+  /** Manda los bytes y los muestra en la consola. Devuelve false si no se pudo. */
+  async enviar(bytes: Uint8Array): Promise<boolean> {
+    if (this.estado !== 'conectado' || bytes.length === 0) return false;
+    this.registro.agregarTx(bytes, ahora());
+    this.encenderLed('tx');
+    this.pedirDibujo();
+    try {
+      await this.puerto.escribir(bytes);
+      return true;
+    } catch (e) {
+      this.registro.agregarAviso(`No se pudo enviar (${(e as Error).message})`, ahora(), true);
+      this.pedirDibujo();
+      return false;
+    }
+  }
+
+  // ---------- Lo que llega ----------
+
+  private alRecibir(bytes: Uint8Array, t: number): void {
+    this.registro.agregarRx(bytes, t);
+    this.encenderLed('rx');
+    this.pedirDibujo();
+  }
+
+  private alErrorDeLinea(nombre: string): void {
+    this.registro.contarError();
+    // Con la velocidad equivocada llegan errores en cada byte: se anota uno por segundo de cada tipo
+    const t = ahora();
+    if (nombre === this.ultimoErrorLinea.nombre && t - this.ultimoErrorLinea.t < 1000) return;
+    this.ultimoErrorLinea = { nombre, t };
+    this.registro.agregarAviso(ERRORES_DE_LINEA[nombre] ?? `Error en la línea (${nombre})`, t, true);
+    this.pedirDibujo();
+  }
+
+  private alPerder(detalle: string): void {
+    this.pararSondeo();
+    this.registro.agregarAviso(detalle, ahora(), true);
+    this.pedirDibujo();
+    this.avisos.error(detalle);
+    this.ponerEstado('desconectado');
+  }
+
+  // ---------- Señales que llegan de la placa ----------
+
+  private empezarSondeo(): void {
+    this.pararSondeo();
+    this.fallasSondeo = 0;
+    // Web Serial no avisa cuando cambian CTS, DSR, DCD o RI: hay que preguntar
+    this.sondeo = window.setInterval(async () => {
+      try {
+        this.avisos.entradas(await this.puerto.entradas());
+        this.fallasSondeo = 0;
+      } catch {
+        if (++this.fallasSondeo >= 3) {
+          this.pararSondeo();
+          this.avisos.entradas(null);
+        }
+      }
+    }, 150);
+  }
+
+  private pararSondeo(): void {
+    clearInterval(this.sondeo);
+    this.sondeo = 0;
+    this.avisos.entradas(null);
+  }
+
+  // ---------- Dibujo ----------
+
+  private encenderLed(cual: 'rx' | 'tx'): void {
+    const t = performance.now();
+    const led = cual === 'rx' ? this.ledRx : this.ledTx;
+    if (cual === 'rx') this.ultimoRx = t;
+    else this.ultimoTx = t;
+    if (led && !led.classList.contains('on')) led.classList.add('on');
+    if (!this.apagarLeds) this.apagarLeds = window.setTimeout(this.revisarLeds, 70);
+  }
+
+  private revisarLeds = (): void => {
+    this.apagarLeds = 0;
+    const t = performance.now();
+    let falta = false;
+    for (const [led, ultimo] of [
+      [this.ledRx, this.ultimoRx],
+      [this.ledTx, this.ultimoTx],
+    ] as const) {
+      if (!led?.classList.contains('on')) continue;
+      if (t - ultimo >= 60) led.classList.remove('on');
+      else falta = true;
+    }
+    if (falta) this.apagarLeds = window.setTimeout(this.revisarLeds, 40);
+  };
+
+  private pedirDibujo(): void {
+    if (this.vista === 'grafico') this.pedirGrafico();
+    else this.consola?.pedirDibujo();
+  }
+
+  private pedirGrafico(): void {
+    if (this.vista !== 'grafico' || this.pedidoGrafico || this.pausadoEn) return;
+    this.pedidoGrafico = requestAnimationFrame(() => {
+      this.pedidoGrafico = 0;
+      this.grafico?.dibujar(this.pausadoEn || ahora());
+    });
+  }
+
+  ponerVista(vista: Vista): void {
+    this.vista = vista;
+    clearInterval(this.relojGrafico);
+    if (vista === 'grafico') {
+      // El eje del tiempo corre aunque no lleguen datos
+      this.relojGrafico = window.setInterval(() => this.pedirGrafico(), 250);
+      requestAnimationFrame(() => this.grafico?.dibujar(this.pausadoEn || ahora()));
+    } else {
+      this.consola?.ponerModo(vista);
+      this.consola?.pedirDibujo();
+    }
+  }
+
+  /** Vuelve a dibujar el gráfico aunque esté en pausa (por ejemplo, al prender o apagar una serie). */
+  redibujarGrafico(): void {
+    if (this.vista === 'grafico') requestAnimationFrame(() => this.grafico?.dibujar(this.pausadoEn || ahora()));
+  }
+
+  ponerHora(hora: Hora): void {
+    this.consola?.ponerHora(hora);
+  }
+
+  pausar(): void {
+    this.consola?.pausar();
+  }
+
+  seguir(): void {
+    this.consola?.seguir();
+  }
+
+  /** Líneas guardadas desde el principio, contando las que ya se descartaron. */
+  get lineasTotales(): number {
+    return this.registro.n + this.registro.descartadas;
+  }
+
+  limpiar(): void {
+    this.registro.limpiar();
+    this.series.limpiar();
+    this.consola?.pedirDibujo();
+    this.redibujarGrafico();
+  }
+
+  exportar(hora: Hora): void {
+    bajarArchivo(nombreArchivo('monitor-serie', 'txt'), textoParaExportar(this.registro, hora));
+  }
+}
