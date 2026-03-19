@@ -1,0 +1,508 @@
+<script setup lang="ts">
+// La pantalla del monitor. Vue maneja los controles y lo que se ve cuatro veces por segundo
+// (contadores, series); la consola, el gráfico y los LEDs los mueve Monitor (lib/monitor.ts) sin pasar por Vue.
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import {
+  AJUSTES_INICIALES,
+  COMANDOS_DE_EJEMPLO,
+  VELOCIDADES,
+  guardar,
+  leer,
+  revisarAjustes,
+  revisarComandos,
+  revisarHistorial,
+  velocidadValida,
+  type Ajustes,
+  type Comando,
+  type Vista,
+} from '../lib/ajustes.ts';
+import { armarEnvio, FINES, Historial, type Fin } from '../lib/envio.ts';
+import { entero, tamano } from '../lib/formato.ts';
+import { Monitor, type Estado } from '../lib/monitor.ts';
+import { resumen, type Entradas } from '../lib/puerto.ts';
+import { RESETS } from '../lib/reset.ts';
+import type { Hora } from '../lib/vista-consola.ts';
+import { estiloDeSerie } from '../lib/vista-grafico.ts';
+import Interruptor from './Interruptor.vue';
+import PanelComandos from './PanelComandos.vue';
+import Segmentos from './Segmentos.vue';
+
+const VISTAS: { valor: Vista; texto: string }[] = [
+  { valor: 'texto', texto: 'Texto' },
+  { valor: 'hex', texto: 'Hex' },
+  { valor: 'grafico', texto: 'Gráfico' },
+];
+const HORAS: { valor: Hora; texto: string; titulo: string }[] = [
+  { valor: 'no', texto: 'No', titulo: 'Sin hora' },
+  { valor: 'reloj', texto: 'Reloj', titulo: 'La hora en que llegó cada línea' },
+  { valor: 'delta', texto: 'Delta', titulo: 'Segundos desde la línea anterior' },
+];
+const DATOS = [
+  { valor: 7 as const, texto: '7' },
+  { valor: 8 as const, texto: '8' },
+];
+const PARADAS = [
+  { valor: 1 as const, texto: '1' },
+  { valor: 2 as const, texto: '2' },
+];
+const OPCIONES_FIN = (Object.keys(FINES) as Fin[]).map((valor) => ({ valor, texto: FINES[valor].texto }));
+const ENTRADAS = [
+  { clave: 'cts', texto: 'CTS', titulo: 'Clear To Send' },
+  { clave: 'dsr', texto: 'DSR', titulo: 'Data Set Ready' },
+  { clave: 'dcd', texto: 'DCD', titulo: 'Data Carrier Detect' },
+  { clave: 'ri', texto: 'RI', titulo: 'Ring Indicator' },
+] as const;
+
+const ajustes = reactive<Ajustes>(structuredClone(AJUSTES_INICIALES));
+const comandos = ref<Comando[]>(COMANDOS_DE_EJEMPLO.map((c) => ({ ...c })));
+const estado = ref<Estado>('desconectado');
+const puerto = reactive({ nombre: '', id: '' });
+const error = ref('');
+const siguiendo = ref(true);
+const entradas = ref<Entradas | null>(null);
+const contadores = reactive({ rx: 0, tx: 0, errores: 0, lineas: 0, descartadas: 0, nuevas: 0 });
+const series = ref<{ nombre: string; visible: boolean; ultimo: string; color: string; punteada: boolean }[]>([]);
+const hayDatos = ref(false);
+const mensaje = ref('');
+const velocidadTexto = ref(String(ajustes.opciones.baudios));
+const velocidadMala = ref(false);
+
+const salida = ref<HTMLElement | null>(null);
+const lienzo = ref<HTMLCanvasElement | null>(null);
+const ledRx = ref<HTMLElement | null>(null);
+const ledTx = ref<HTMLElement | null>(null);
+
+let monitor: Monitor | null = null;
+let historial = new Historial();
+let lineasAlPausar = 0;
+let versionSeries = -1;
+let reloj = 0;
+
+const conectado = computed(() => estado.value === 'conectado');
+const ocupado = computed(() => estado.value === 'abriendo' || estado.value === 'cerrando');
+const vacio = computed(() => !hayDatos.value && !conectado.value);
+
+const titulo = computed(() => {
+  switch (estado.value) {
+    case 'sin-soporte':
+      return 'Sin acceso al puerto serie';
+    case 'abriendo':
+      return 'Abriendo…';
+    case 'cerrando':
+      return 'Cerrando…';
+    default:
+      return puerto.nombre || 'Sin puerto';
+  }
+});
+const subtitulo = computed(() => {
+  if (estado.value === 'sin-soporte') return 'usá Chrome o Edge';
+  if (conectado.value) return puerto.id || resumen(ajustes.opciones);
+  return puerto.nombre ? 'desconectado' : 'elegilo con Conectar';
+});
+
+const numeroSerie = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 3 });
+
+function actualizar(): void {
+  if (!monitor) return;
+  const r = monitor.registro;
+  contadores.rx = r.bytesRx;
+  contadores.tx = r.bytesTx;
+  contadores.errores = r.errores;
+  contadores.lineas = r.n;
+  contadores.descartadas = r.descartadas;
+  contadores.nuevas = siguiendo.value ? 0 : monitor.lineasTotales - lineasAlPausar;
+  hayDatos.value = r.n > 0;
+  // Con la consola en pausa, los valores de las series quedan como en el gráfico
+  if (siguiendo.value && monitor.series.version !== versionSeries) leerSeries();
+}
+
+function leerSeries(): void {
+  if (!monitor) return;
+  const s = monitor.series;
+  versionSeries = s.version;
+  series.value = s.lista.map((x, i) => {
+    const estilo = estiloDeSerie(i);
+    const ultimo = s.ultimo(x);
+    return {
+      nombre: x.nombre,
+      visible: x.visible,
+      ultimo: Number.isFinite(ultimo) ? numeroSerie.format(ultimo) : '—',
+      color: `var(${estilo.variable})`,
+      punteada: estilo.punteada,
+    };
+  });
+}
+
+function alternarSerie(i: number): void {
+  const serie = monitor?.series.lista[i];
+  if (!serie) return;
+  serie.visible = !serie.visible;
+  leerSeries();
+  monitor?.redibujarGrafico();
+}
+
+// ---------- Conexión ----------
+
+function alternarConexion(): void {
+  if (!monitor) return;
+  if (conectado.value) void monitor.desconectar();
+  else void monitor.conectar({ ...ajustes.opciones }, { ...ajustes.senales });
+}
+
+function aplicarVelocidad(): void {
+  const n = Number(velocidadTexto.value.trim().replace(/\./g, ''));
+  if (!velocidadValida(n)) {
+    velocidadMala.value = true;
+    return;
+  }
+  velocidadMala.value = false;
+  velocidadTexto.value = String(n);
+  ajustes.opciones.baudios = n;
+}
+
+function alEscribirVelocidad(e: Event): void {
+  velocidadMala.value = false;
+  // Elegir de la lista desplegable cuenta como confirmar
+  const tipo = (e as InputEvent).inputType;
+  if (tipo === undefined || tipo === 'insertReplacementText') aplicarVelocidad();
+}
+
+function resetear(): void {
+  void monitor?.resetear(ajustes.reset, { ...ajustes.senales });
+}
+
+// ---------- Consola ----------
+
+function pausar(): void {
+  monitor?.pausar();
+}
+
+function seguir(): void {
+  monitor?.seguir();
+}
+
+function limpiar(): void {
+  monitor?.limpiar();
+  versionSeries = -1;
+  actualizar();
+}
+
+function exportar(): void {
+  monitor?.exportar(ajustes.hora);
+}
+
+// ---------- Envío ----------
+
+function enviarMensaje(): void {
+  if (!conectado.value || !monitor) return;
+  const texto = mensaje.value;
+  if (texto === '' && ajustes.fin === 'nada') return;
+  historial.agregar(texto);
+  guardar('historial', historial.todos());
+  mensaje.value = '';
+  void monitor.enviar(armarEnvio(texto, ajustes.fin));
+}
+
+function teclaMensaje(e: KeyboardEvent): void {
+  if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+  const texto = e.key === 'ArrowUp' ? historial.anterior(mensaje.value) : historial.siguiente();
+  if (texto === null) return;
+  e.preventDefault();
+  mensaje.value = texto;
+  const campo = e.target as HTMLInputElement;
+  requestAnimationFrame(() => campo.setSelectionRange(texto.length, texto.length));
+}
+
+function enviarComando(c: Comando): void {
+  void monitor?.enviar(armarEnvio(c.texto, c.fin));
+}
+
+// ---------- Arranque ----------
+
+onMounted(async () => {
+  Object.assign(ajustes, leer('ajustes', revisarAjustes));
+  velocidadTexto.value = String(ajustes.opciones.baudios);
+  comandos.value = leer('comandos', revisarComandos);
+  historial = new Historial(leer('historial', revisarHistorial));
+
+  monitor = new Monitor({
+    estado: (e) => {
+      estado.value = e;
+      actualizar();
+    },
+    puerto: (nombre, id) => {
+      puerto.nombre = nombre;
+      puerto.id = id;
+    },
+    error: (texto) => (error.value = texto),
+    seguimiento: (s) => {
+      siguiendo.value = s;
+      if (!s && monitor) lineasAlPausar = monitor.lineasTotales;
+      actualizar();
+    },
+    entradas: (e) => (entradas.value = e),
+  });
+  monitor.montar(salida.value!, lienzo.value!, { rx: ledRx.value!, tx: ledTx.value! });
+  monitor.ponerHora(ajustes.hora);
+  monitor.ponerVista(ajustes.vista);
+  reloj = window.setInterval(actualizar, 250);
+
+  watch(ajustes, () => guardar('ajustes', ajustes), { deep: true });
+  watch(comandos, () => guardar('comandos', comandos.value), { deep: true });
+  watch(
+    () => JSON.stringify(ajustes.opciones),
+    () => {
+      if (conectado.value) void monitor?.reabrir({ ...ajustes.opciones }, { ...ajustes.senales });
+    },
+  );
+  watch(
+    () => [ajustes.senales.dtr, ajustes.senales.rts],
+    () => void monitor?.senales({ ...ajustes.senales }),
+  );
+  watch(
+    () => ajustes.vista,
+    (v) => monitor?.ponerVista(v),
+  );
+  watch(
+    () => ajustes.hora,
+    (h) => monitor?.ponerHora(h),
+  );
+});
+
+onBeforeUnmount(() => {
+  clearInterval(reloj);
+  monitor?.destruir();
+});
+</script>
+
+<template>
+  <div class="app">
+    <!-- Barra del puerto: conectar y cómo se habla -->
+    <section class="puerto" aria-label="Puerto">
+      <button
+        class="boton"
+        :class="{ 'boton-sec': conectado }"
+        type="button"
+        :disabled="estado === 'sin-soporte' || ocupado"
+        @click="alternarConexion"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7V3M15 7V3M7 7h10v5a5 5 0 0 1-10 0V7ZM12 17v4" /></svg>
+        <span>{{ conectado ? 'Desconectar' : 'Conectar' }}</span>
+      </button>
+
+      <div class="estado" role="status">
+        <div class="linea1">
+          <span class="led" :class="{ on: conectado, parpadea: ocupado }" aria-hidden="true"></span>
+          <span>{{ titulo }}</span>
+        </div>
+        <div class="linea2">
+          <span v-if="error" class="error" :title="error">{{ error }}</span>
+          <span v-show="!error">{{ subtitulo }}</span>
+          <span v-show="!error && conectado" class="actividad">TX <span ref="ledTx" class="led" aria-hidden="true"></span></span>
+          <span v-show="!error && conectado" class="actividad">RX <span ref="ledRx" class="led" aria-hidden="true"></span></span>
+        </div>
+      </div>
+
+      <span class="separador" aria-hidden="true"></span>
+
+      <label class="control">
+        Velocidad
+        <input
+          v-model="velocidadTexto"
+          class="numero"
+          list="velocidades"
+          inputmode="numeric"
+          autocomplete="off"
+          :aria-invalid="velocidadMala"
+          :title="velocidadMala ? 'Escribí un número entero de baudios, por ejemplo 115200' : 'Baudios. Cambiarla con el puerto abierto lo cierra y lo vuelve a abrir.'"
+          :disabled="ocupado"
+          @input="alEscribirVelocidad"
+          @change="aplicarVelocidad"
+          @keydown.enter.prevent="aplicarVelocidad"
+        />
+      </label>
+      <datalist id="velocidades">
+        <option v-for="v in VELOCIDADES" :key="v" :value="v"></option>
+      </datalist>
+
+      <div class="control">
+        Datos
+        <Segmentos v-model="ajustes.opciones.datos" :opciones="DATOS" etiqueta="Bits de datos" :desactivado="ocupado" />
+      </div>
+
+      <label class="control">
+        Paridad
+        <select v-model="ajustes.opciones.paridad" :disabled="ocupado">
+          <option value="none">Ninguna</option>
+          <option value="even">Par</option>
+          <option value="odd">Impar</option>
+        </select>
+      </label>
+
+      <div class="control">
+        Parada
+        <Segmentos v-model="ajustes.opciones.parada" :opciones="PARADAS" etiqueta="Bits de parada" :desactivado="ocupado" />
+      </div>
+
+      <label class="control">
+        Control de flujo
+        <select v-model="ajustes.opciones.flujo" :disabled="ocupado">
+          <option value="none">Ninguno</option>
+          <option value="hardware">Por hardware (RTS/CTS)</option>
+        </select>
+      </label>
+    </section>
+
+    <main class="trabajo">
+      <div class="columna-consola">
+        <section class="huella consola" data-ref="J1" aria-label="Consola">
+          <div v-show="!vacio" class="barra-consola">
+            <div class="grupo">
+              <span class="rotulo">Vista</span>
+              <Segmentos v-model="ajustes.vista" :opciones="VISTAS" etiqueta="Vista" chicos />
+            </div>
+            <div v-show="ajustes.vista !== 'grafico'" class="grupo">
+              <span class="rotulo">Hora</span>
+              <Segmentos v-model="ajustes.hora" :opciones="HORAS" etiqueta="Hora de cada línea" chicos />
+            </div>
+            <span class="empuje"></span>
+            <button class="boton boton-sec boton-chico" type="button" title="Borra la consola, el gráfico y los contadores" @click="limpiar">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+              Limpiar
+            </button>
+            <button class="boton boton-sec boton-chico" type="button" :disabled="!hayDatos" title="Baja todo lo que hay en la consola, con la hora como la estás viendo" @click="exportar">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
+              Exportar .txt
+            </button>
+          </div>
+
+          <div
+            v-show="!vacio && ajustes.vista !== 'grafico'"
+            ref="salida"
+            class="salida"
+            role="log"
+            aria-label="Lo que pasa por el puerto"
+            tabindex="0"
+          ></div>
+
+          <div v-show="!vacio && ajustes.vista === 'grafico'" class="grafico">
+            <div class="series">
+              <button
+                v-for="(s, i) in series"
+                :key="s.nombre"
+                class="serie"
+                type="button"
+                :aria-pressed="s.visible"
+                :title="s.visible ? `Ocultar ${s.nombre}` : `Mostrar ${s.nombre}`"
+                @click="alternarSerie(i)"
+              >
+                <span
+                  class="muestra"
+                  :style="{ background: s.punteada ? `repeating-linear-gradient(90deg, ${s.color} 0 4px, transparent 4px 7px)` : s.color }"
+                ></span>
+                {{ s.nombre }}<span class="valor">{{ s.ultimo }}</span>
+              </button>
+              <span v-if="series.length" class="nota">Las últimas 400 muestras</span>
+            </div>
+            <div class="lienzo">
+              <canvas ref="lienzo" role="img" :aria-label="series.length ? `Gráfico de ${series.map((s) => s.nombre).join(', ')}` : 'Gráfico vacío'"></canvas>
+              <p v-if="!series.length" class="sin-datos">
+                <span>Todavía no llegaron números. Se grafican las líneas que traen solo valores,<br />como <code>23.5 41</code> o <code>temp:23.5 hum:41</code>.</span>
+              </p>
+            </div>
+          </div>
+
+          <div v-if="vacio" class="vacio">
+            <div v-if="estado === 'sin-soporte'" class="mensaje">
+              <h2>Este navegador no llega al puerto serie</h2>
+              <p>Abrí esta página en un navegador con Web Serial, como <b>Chrome</b> o <b>Edge</b> en la computadora.</p>
+              <p class="nota">Safari todavía no permite usar el puerto serie desde una página.</p>
+            </div>
+            <div v-else class="mensaje">
+              <h2>Conectá tu placa</h2>
+              <p>Enchufala por USB, elegí la velocidad y tocá <b>Conectar</b>. El navegador te muestra los puertos y elegís cuál.</p>
+              <button class="boton" type="button" :disabled="ocupado" @click="alternarConexion">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7V3M15 7V3M7 7h10v5a5 5 0 0 1-10 0V7ZM12 17v4" /></svg>
+                Conectar
+              </button>
+              <p v-if="error" class="error">{{ error }}</p>
+              <p class="nota">Anda en Chrome y Edge, y en los demás navegadores con Web Serial. Lo que llega no sale de tu computadora.</p>
+            </div>
+          </div>
+
+          <div v-show="!vacio" class="pie-consola">
+            <span>RX <b>{{ tamano(contadores.rx) }}</b></span>
+            <span>TX <b>{{ tamano(contadores.tx) }}</b></span>
+            <span>Errores <b>{{ entero(contadores.errores) }}</b></span>
+            <span><b>{{ entero(contadores.lineas) }}</b> líneas</span>
+            <span v-if="contadores.descartadas" title="Para no llenar la memoria, se guardan las últimas líneas: las más viejas se descartaron">
+              y {{ entero(contadores.descartadas) }} viejas descartadas
+            </span>
+            <span class="sigue">
+              <template v-if="siguiendo">Siguiendo lo último</template>
+              <span v-else class="pausada">En pausa · {{ entero(contadores.nuevas) }} {{ contadores.nuevas === 1 ? 'línea nueva' : 'líneas nuevas' }}</span>
+              <button v-if="siguiendo" class="boton boton-sec boton-mini" type="button" title="Deja quieta la consola; lo que llega se sigue guardando" @click="pausar">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5v14M15 5v14" /></svg>
+                Pausa
+              </button>
+              <button v-else class="boton boton-mini" type="button" title="Vuelve a lo último y lo sigue" @click="seguir">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z" /></svg>
+                Seguir
+              </button>
+            </span>
+          </div>
+        </section>
+
+        <form class="envio" @submit.prevent="enviarMensaje">
+          <label class="solo-lector" for="mensaje">Mensaje para enviar</label>
+          <input
+            id="mensaje"
+            v-model="mensaje"
+            autocomplete="off"
+            spellcheck="false"
+            :disabled="!conectado"
+            :placeholder="conectado ? 'Escribí y Enter para enviar   ·   ↑ ↓ para lo que mandaste antes' : 'Conectá una placa para enviar'"
+            @keydown="teclaMensaje"
+          />
+          <span class="rotulo">Fin</span>
+          <Segmentos v-model="ajustes.fin" :opciones="OPCIONES_FIN" etiqueta="Fin de línea" />
+          <button class="boton" type="submit" :disabled="!conectado">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+            Enviar
+          </button>
+        </form>
+      </div>
+
+      <div class="lateral">
+        <section class="huella senales" data-ref="J2" aria-labelledby="t-senales">
+          <div class="panel-cabeza">
+            <h2 id="t-senales">Señales</h2>
+            <span class="entradas" role="group" aria-label="Señales que llegan de la placa">
+              <span v-for="e in ENTRADAS" :key="e.clave" :title="`${e.titulo}: ${entradas?.[e.clave] ? 'prendida' : 'apagada'}`">
+                {{ e.texto }} <span class="led" :class="{ on: entradas?.[e.clave] }"></span>
+              </span>
+            </span>
+          </div>
+          <div class="fila">
+            <Interruptor v-model="ajustes.senales.dtr" texto="DTR" titulo="Data Terminal Ready. Se aplica al conectar, y en el momento si ya estás conectado." />
+            <Interruptor
+              v-model="ajustes.senales.rts"
+              texto="RTS"
+              :desactivado="ajustes.opciones.flujo === 'hardware'"
+              :titulo="ajustes.opciones.flujo === 'hardware' ? 'Con control de flujo por hardware, RTS lo maneja el adaptador' : 'Request To Send. Se aplica al conectar, y en el momento si ya estás conectado.'"
+            />
+            <span class="dividido">
+              <button class="boton boton-sec" type="button" :disabled="!conectado" :title="RESETS[ajustes.reset].detalle" @click="resetear">Reset</button>
+              <select v-model="ajustes.reset" aria-label="Cómo se resetea la placa" :title="RESETS[ajustes.reset].detalle">
+                <option value="arduino">Arduino</option>
+                <option value="esp32">ESP32</option>
+              </select>
+            </span>
+          </div>
+        </section>
+
+        <PanelComandos v-model="comandos" :conectado="conectado" @enviar="enviarComando" />
+      </div>
+    </main>
+  </div>
+</template>
