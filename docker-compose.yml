@@ -1,0 +1,30 @@
+# El monitor servido por nginx en http://127.0.0.1:${WEB_PORT}.
+# Web Serial solo anda con HTTPS (o en localhost): para publicarlo, va detrás de un
+# proxy inverso que ponga el HTTPS.
+#   cp .env.example .env
+#   docker compose up -d --build
+name: monitor-serie
+
+services:
+  web:
+    build:
+      context: .
+      args:
+        BASE_PATH: ${BASE_PATH:-}
+    image: local/monitor-serie
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8084}:80"
+    environment:
+      TZ: ${TZ:-America/Argentina/Buenos_Aires}
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
