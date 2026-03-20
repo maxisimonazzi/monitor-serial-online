@@ -225,6 +225,12 @@ onMounted(async () => {
   comandos.value = leer('comandos', revisarComandos);
   historial = new Historial(leer('historial', revisarHistorial));
 
+  // Solo en desarrollo: ?simular pone un puerto de mentira para probar sin placa
+  if (import.meta.env.DEV) {
+    const pedido = new URLSearchParams(location.search);
+    if (pedido.has('simular')) (await import('../dev/puerto-simulado.ts')).instalar(pedido.get('simular') ?? '');
+  }
+
   monitor = new Monitor({
     estado: (e) => {
       estado.value = e;
