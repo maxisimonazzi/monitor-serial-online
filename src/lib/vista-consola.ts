@@ -267,7 +267,7 @@ export class VistaConsola {
     for (let r = 0; r < m.visibles; r++) {
       const fila = this.filas[r];
       if (linea < 0 || linea >= this.registro.n) {
-        this.escribir(fila, 'f', ['', '', '', '', '', '']);
+        this.escribir(fila, 'f vacia', ['', '', '', '', '', '']);
         continue;
       }
       if (this.modo === 'texto' || this.registro.tipoDe(linea) >= AVISO) {

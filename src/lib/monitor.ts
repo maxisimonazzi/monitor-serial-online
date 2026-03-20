@@ -151,6 +151,7 @@ export class Monitor {
     this.registro.agregarAviso(`${que} a ${nombre}${id ? ` (${id})` : ''} · ${resumen(op)}`, ahora());
     this.pedirDibujo();
     this.ponerEstado('conectado');
+    this.puerto.empezarLectura();
     this.empezarSondeo();
   }
 

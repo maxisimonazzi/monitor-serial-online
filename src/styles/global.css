@@ -223,6 +223,7 @@ button, input, select { font: inherit; color: inherit; }
   white-space: pre; overflow: hidden;
 }
 .f:hover { background: color-mix(in srgb, var(--silk) 4%, transparent); }
+.f.vacia:hover { background: none; }
 .f > span { overflow: hidden; }
 .f .h { color: var(--silk-3); font-variant-numeric: tabular-nums; }
 .f .d { color: var(--silk-3); user-select: none; }

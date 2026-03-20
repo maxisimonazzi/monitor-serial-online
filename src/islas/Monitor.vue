@@ -249,6 +249,10 @@ onMounted(async () => {
     entradas: (e) => (entradas.value = e),
   });
   monitor.montar(salida.value!, lienzo.value!, { rx: ledRx.value!, tx: ledTx.value! });
+  // Solo en desarrollo con ?simular: el monitor a mano desde la consola del navegador, para medir
+  if (import.meta.env.DEV && new URLSearchParams(location.search).has('simular')) {
+    (window as unknown as { monitor: Monitor }).monitor = monitor;
+  }
   monitor.ponerHora(ajustes.hora);
   monitor.ponerVista(ajustes.vista);
   reloj = window.setInterval(actualizar, 250);

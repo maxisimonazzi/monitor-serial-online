@@ -84,6 +84,7 @@ export class Puerto {
   async abrir(port: SerialPort, op: Opciones, senales: Senales): Promise<void> {
     this.port = port;
     this.flujo = op.flujo;
+    this.lectura = null;
     await port.open({
       baudRate: op.baudios,
       dataBits: op.datos,
@@ -96,7 +97,11 @@ export class Puerto {
     this.cerrando = false;
     // DTR y RTS quedan como los dejó elegidos el usuario. Algunos adaptadores no los manejan: no es grave.
     await this.senales(senales).catch(() => {});
-    this.lectura = this.leer(port);
+  }
+
+  /** Empieza a leer. Va aparte de abrir para poder anotar "Conectado" antes de lo primero que llegue. */
+  empezarLectura(): void {
+    if (this.port && this.abierto && !this.lectura) this.lectura = this.leer(this.port);
   }
 
   async cerrar(): Promise<void> {

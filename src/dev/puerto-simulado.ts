@@ -42,10 +42,7 @@ export function instalar(modo: string): void {
     writable: null as WritableStream<Uint8Array> | null,
     getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }),
     async open() {
-      puerto.readable = new ReadableStream<Uint8Array>({
-        start: (c) => void (controlador = c),
-        cancel: () => void (controlador = null),
-      });
+      puerto.readable = nuevaLectura();
       let pendiente = '';
       puerto.writable = new WritableStream<Uint8Array>({
         write(pedazo) {
@@ -77,6 +74,25 @@ export function instalar(modo: string): void {
     },
     async getSignals() {
       return { clearToSend: false, dataSetReady: true, dataCarrierDetect: false, ringIndicator: false };
+    },
+  });
+
+  // Desde la consola del navegador: desenchufar() y errorDeTrama() prueban esos caminos sin placa
+  const nuevaLectura = () =>
+    new ReadableStream<Uint8Array>({
+      start: (c) => void (controlador = c),
+      cancel: () => void (controlador = null),
+    });
+  Object.assign(window, {
+    desenchufar() {
+      clearInterval(reloj);
+      controlador?.error(new DOMException('The device has been lost.', 'NetworkError'));
+      puerto.readable = null;
+      puerto.writable = null;
+    },
+    errorDeTrama() {
+      controlador?.error(new DOMException('Framing error.', 'FramingError'));
+      puerto.readable = nuevaLectura();
     },
   });
 
