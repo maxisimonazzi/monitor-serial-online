@@ -1,0 +1,48 @@
+<div align="center">
+  <h1>Monitor serie</h1>
+
+  [![Estado](https://img.shields.io/badge/Estado-En_Desarrollo-orange?style=for-the-badge)]()
+  [![Astro](https://img.shields.io/badge/_-Astro-BC52EE.svg?style=for-the-badge&logo=astro&logoColor=white)](https://astro.build/)
+  [![Vue.js](https://img.shields.io/badge/_-Vue.js_3-4FC08D.svg?style=for-the-badge&logo=vuedotjs&logoColor=white)](https://vuejs.org/)
+  [![TypeScript](https://img.shields.io/badge/_-TypeScript-3178C6.svg?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+  [![Web Serial](https://img.shields.io/badge/_-Web_Serial-005C84.svg?style=for-the-badge&logo=usb&logoColor=white)](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API)
+  [![Docker](https://img.shields.io/badge/_-Docker-2496ED.svg?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
+  [![nginx](https://img.shields.io/badge/_-nginx-009639.svg?style=for-the-badge&logo=nginx&logoColor=white)](https://nginx.org/)
+  [![License](https://img.shields.io/badge/-MIT_LICENSE-yellow.svg?style=for-the-badge)](LICENSE)
+</div>
+
+Monitor y terminal serie que corre en el navegador. Se conecta por USB a una placa (Arduino, ESP32, Raspberry Pi Pico) o a cualquier adaptador USB-serie, muestra lo que llega y le manda texto y comandos. Usa la API Web Serial: no hay que instalar nada y los datos no salen de la computadora.
+
+Está pensado para trabajar con microcontroladores: sigue el ritmo a 921600 baudios sin trabarse y recuerda los ajustes y los comandos de una visita a otra.
+
+## Qué hace
+
+| | Para qué sirve |
+|---|---|
+| **Consola** | Muestra lo que llega en texto, en hex o como gráfico de los números, con la hora de cada línea. Guarda hasta un millón de líneas y, si subís a leer algo, se queda quieta mientras sigue llegando. Exporta todo a `.txt`. |
+| **Envío** | Texto con el fin de línea que pida la placa (nada, LF, CR o CRLF) e historial con las flechas. Los comandos que más se usan se guardan y salen con un clic. |
+| **Puerto y placa** | Velocidad, bits de datos, paridad, bits de parada y control de flujo. DTR y RTS a mano, CTS, DSR, DCD y RI a la vista y reset de Arduino y ESP32 de un clic. Reconoce los adaptadores USB más comunes (CH340, CP2102, FTDI). |
+
+## Cómo usarlo
+
+Abrí https://monitorserial.maxisimonazzi.com.ar en un navegador con Web Serial, como Chrome o Edge en la computadora. Tocá **Conectar** y elegí el puerto de la placa en la lista que muestra el navegador.
+
+Para correrlo en tu computadora hace falta [Node.js](https://nodejs.org/) 22.18 o más nuevo:
+
+```bash
+npm install
+npm run dev
+```
+
+- **Sin placa:** abrí `http://localhost:4321/?simular` y el puerto se cambia por una placa simulada, un ESP32 que controla un horno y contesta algunos comandos. Con `?simular=rapido` manda unos 90 kB/s, para probar la carga. El simulador solo existe en desarrollo.
+- **Para publicarlo:** `npm run build` deja el sitio estático en `dist/`. Con `BASE_PATH=/carpeta` se compila para una subcarpeta.
+- **Con Docker:** copiá `.env.example` a `.env` y corré `docker compose up -d --build`. El sitio queda en `http://127.0.0.1:8084`, servido por nginx. Fuera de `localhost` Web Serial pide HTTPS, así que para usarlo desde otra máquina hace falta un proxy con HTTPS adelante.
+
+## Atribuciones
+
+- [Astro](https://astro.build/) arma el sitio y [Vue](https://vuejs.org/) maneja la interfaz. Los dos tienen licencia MIT.
+- Las tipografías [Archivo](https://github.com/Omnibus-Type/Archivo) y [Martian Mono](https://github.com/evilmartians/mono) tienen licencia SIL Open Font 1.1. Van en `src/fuentes/`, cada una con el texto de su licencia.
+
+## Licencia
+
+MIT. Ver [LICENSE](LICENSE).
