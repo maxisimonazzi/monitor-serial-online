@@ -35,6 +35,9 @@
   --silk-line: rgba(236, 235, 228, 0.24); --silk-faint: rgba(236, 235, 228, 0.10);
   --gold: #d6ad5b; --gold-hi: #e7c477; --gold-deep: #a8843f; --gold-ink: #15120a;
   --led: #5fd38d; --cu-lit: #d39469; --error: #f0a493; --estano: #a9b4b8;
+  /* Los 16 colores de la terminal (ANSI), llevados a la paleta: suaves sobre la máscara y lejos del verde del LED */
+  --a1: #6b706b; --a2: var(--error); --a3: #9ccfa9; --a4: var(--gold); --a5: #8fb2e0; --a6: #d7a0d0; --a7: #86cfd0; --a8: var(--silk-2);
+  --a9: var(--silk-3); --a10: #f6bcaf; --a11: #b5e3c1; --a12: var(--gold-hi); --a13: #aecbf0; --a14: #e8bde3; --a15: #a7e2e2; --a16: var(--silk);
   --font: "Archivo Variable", "Archivo", system-ui, sans-serif;
   --mono: "Martian Mono Variable", "Martian Mono", ui-monospace, monospace;
   --r: 3px; --r-huella: 2px;
@@ -231,6 +234,19 @@ button, input, select { font: inherit; color: inherit; }
 .f.tx, .f.tx .d { color: var(--cu-lit); }
 .f.aviso { color: var(--silk-3); }
 .f.aviso.error, .f.aviso.error .d { color: var(--error); }
+
+/* Colores de la terminal: c es la letra, b el fondo (0 = invertido sin color) */
+.x .c0 { color: var(--mask); } .x .b0 { background: var(--silk); }
+.x .c1 { color: var(--a1); } .x .c2 { color: var(--a2); } .x .c3 { color: var(--a3); } .x .c4 { color: var(--a4); }
+.x .c5 { color: var(--a5); } .x .c6 { color: var(--a6); } .x .c7 { color: var(--a7); } .x .c8 { color: var(--a8); }
+.x .c9 { color: var(--a9); } .x .c10 { color: var(--a10); } .x .c11 { color: var(--a11); } .x .c12 { color: var(--a12); }
+.x .c13 { color: var(--a13); } .x .c14 { color: var(--a14); } .x .c15 { color: var(--a15); } .x .c16 { color: var(--a16); }
+.x .b1 { background: var(--a1); } .x .b2 { background: var(--a2); } .x .b3 { background: var(--a3); } .x .b4 { background: var(--a4); }
+.x .b5 { background: var(--a5); } .x .b6 { background: var(--a6); } .x .b7 { background: var(--a7); } .x .b8 { background: var(--a8); }
+.x .b9 { background: var(--a9); } .x .b10 { background: var(--a10); } .x .b11 { background: var(--a11); } .x .b12 { background: var(--a12); }
+.x .b13 { background: var(--a13); } .x .b14 { background: var(--a14); } .x .b15 { background: var(--a15); } .x .b16 { background: var(--a16); }
+.x .n { font-weight: 700; } .x .t { opacity: .6; } .x .i { font-style: italic; }
+.x .s { text-decoration: underline; text-underline-offset: 3px; }
 
 .modo-hex .f { grid-template-columns: var(--c-hora, 0) var(--c-dir, 2ch) var(--c-pos) var(--c-bytes) minmax(0, 1fr); }
 .modo-hex .f .x { display: none; }

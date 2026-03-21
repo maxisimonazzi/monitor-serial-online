@@ -8,7 +8,7 @@
 // Una línea que pasa de 4096 bytes se parte en pedazos: si llegan datos binarios sin fin de línea,
 // la consola sigue liviana igual.
 
-import { textoVisible } from './limpieza.ts';
+import { textoVisible, visible, type Visible } from './limpieza.ts';
 
 export const RX = 0;
 export const TX = 1;
@@ -237,6 +237,12 @@ export class Registro {
 
   textoDe(k: number): string {
     return textoVisible(this.bytesDe(k));
+  }
+
+  /** El texto con sus tramos de color (los avisos y lo enviado van sin color). */
+  visibleDe(k: number): Visible {
+    if ((this.tipo[k] & TIPO) !== RX) return { texto: this.textoDe(k), tramos: null };
+    return visible(this.bytesDe(k));
   }
 
   private tiraDe(k: number): Tira {

@@ -2,10 +2,13 @@
 // Con cada cambio se rellenan esas filas y listo: dibujar cuesta lo mismo con 100 líneas que con un
 // millón. El corte de las líneas largas lo hacemos acá (la letra es de ancho fijo), así cada fila de
 // pantalla mide siempre lo mismo y se puede saber qué hay en cualquier altura sin medir nada.
+//
+// Encima de eso: los colores de la terminal.
 
-import { IndiceFilas } from './indice-filas.ts';
 import { filaHex, horaDelta, horaReloj, posicionHex } from './formato.ts';
-import { AVISO, AVISO_ERROR, RX, TX, type Registro } from './registro.ts';
+import { IndiceFilas } from './indice-filas.ts';
+import { claseDeEstilo, type Visible } from './limpieza.ts';
+import { AVISO, RX, TX, type Registro } from './registro.ts';
 
 export type Modo = 'texto' | 'hex';
 export type Hora = 'no' | 'reloj' | 'delta';
@@ -22,6 +25,18 @@ interface Fila {
   partes: HTMLSpanElement[];
   /** Lo último que se escribió en cada parte, para no tocar la página si no cambió. */
   valores: string[];
+}
+
+interface Segmento {
+  desde: number;
+  hasta: number;
+  clase: string;
+}
+
+/** Lo que hace falta de una línea para pintar sus filas. */
+interface Linea {
+  k: number;
+  vista: Visible | null;
 }
 
 export class VistaConsola {
@@ -262,21 +277,15 @@ export class VistaConsola {
     const indice = this.indice;
     let linea = m.total > 0 ? indice.lineaDeFila(primera) : -1;
     let dentro = linea >= 0 ? primera - indice.inicio(linea) : 0;
-    let texto = '';
-    let textoDe = -1;
+    let datos: Linea | null = null;
     for (let r = 0; r < m.visibles; r++) {
       const fila = this.filas[r];
       if (linea < 0 || linea >= this.registro.n) {
         this.escribir(fila, 'f vacia', ['', '', '', '', '', '']);
         continue;
       }
-      if (this.modo === 'texto' || this.registro.tipoDe(linea) >= AVISO) {
-        if (textoDe !== linea) {
-          texto = this.registro.textoDe(linea);
-          textoDe = linea;
-        }
-      }
-      this.pintar(fila, linea, dentro, texto);
+      if (datos?.k !== linea) datos = this.datosDe(linea);
+      this.pintar(fila, datos, dentro);
       dentro++;
       if (primera + r + 1 >= indice.inicio(linea + 1)) {
         linea++;
@@ -285,26 +294,40 @@ export class VistaConsola {
     }
   };
 
-  private pintar(fila: Fila, k: number, j: number, texto: string): void {
+  private datosDe(k: number): Linea {
     const reg = this.registro;
+    const rx = reg.tipoDe(k) === RX;
+    const necesitaTexto = this.modo === 'texto' || !rx;
+    const vista = necesitaTexto ? reg.visibleDe(k) : null;
+    return { k, vista };
+  }
+
+  private pintar(fila: Fila, l: Linea, j: number): void {
+    const reg = this.registro;
+    const k = l.k;
     const tipo = reg.tipoDe(k);
     const hora = j === 0 && reg.empiezaRenglon(k) ? this.textoHora(k) : '';
-    const dir = j === 0 ? (tipo === TX ? '→' : tipo === AVISO || tipo === AVISO_ERROR ? '•' : '') : '';
+    const dir = j === 0 ? (tipo === TX ? '→' : tipo >= AVISO ? '•' : '') : '';
+    const clase = CLASES[tipo];
 
     if (this.modo === 'texto') {
+      const texto = l.vista!.texto;
       const c = this.columnas;
-      this.escribir(fila, CLASES[tipo], [hora, dir, texto.slice(j * c, (j + 1) * c), '', '', '']);
+      const a = j * c;
+      const b = Math.min(texto.length, a + c);
+      const segmentos = segmentar(a, b, l.vista!.tramos);
+      this.escribir(fila, clase, [hora, dir, texto.slice(a, b), '', '', ''], segmentos);
       return;
     }
     if (tipo >= AVISO) {
-      this.escribir(fila, CLASES[tipo], [hora, dir, texto, '', '', '']);
+      this.escribir(fila, clase, [hora, dir, l.vista!.texto, '', '', '']);
       return;
     }
     const bytes = reg.bytesDe(k).subarray(j * this.porFila, (j + 1) * this.porFila);
     const { hex, ascii } = filaHex(bytes, this.porFila);
     const posicion =
       tipo === RX ? posicionHex(reg.rxDescartados + reg.inicio[k] + j * this.porFila) : j === 0 ? 'enviado' : '';
-    this.escribir(fila, CLASES[tipo], [hora, dir, '', posicion, hex, ascii]);
+    this.escribir(fila, clase, [hora, dir, '', posicion, hex, ascii]);
   }
 
   private textoHora(k: number): string {
@@ -314,13 +337,38 @@ export class VistaConsola {
   }
 
   /** Escribe solo lo que cambió: tocar el texto de la página es lo que más cuesta. */
-  private escribir(fila: Fila, clase: string, valores: string[]): void {
+  private escribir(fila: Fila, clase: string, valores: string[], segmentos: Segmento[] | null = null): void {
     if (fila.el.className !== clase) fila.el.className = clase;
     for (let i = 0; i < valores.length; i++) {
+      if (i === 2 && segmentos) {
+        this.escribirSegmentos(fila, valores[2], segmentos);
+        continue;
+      }
       if (fila.valores[i] !== valores[i]) {
         fila.valores[i] = valores[i];
         fila.partes[i].textContent = valores[i];
       }
+    }
+  }
+
+  /** El texto de la fila en pedazos con su clase (los colores de la terminal). */
+  private escribirSegmentos(fila: Fila, texto: string, segmentos: Segmento[]): void {
+    let clave = `${texto}\u0001`;
+    for (const s of segmentos) clave += `${s.desde},${s.hasta},${s.clase};`;
+    if (fila.valores[2] === clave) return;
+    fila.valores[2] = clave;
+    const parte = fila.partes[2];
+    parte.replaceChildren();
+    for (const s of segmentos) {
+      const trozo = texto.slice(s.desde, s.hasta);
+      if (!s.clase) {
+        parte.append(trozo);
+        continue;
+      }
+      const span = document.createElement('span');
+      span.className = s.clase;
+      span.textContent = trozo;
+      parte.append(span);
     }
   }
 
@@ -339,4 +387,37 @@ export class VistaConsola {
     }
     while (this.filas.length > cuantas) this.filas.pop()!.el.remove();
   }
+}
+
+/**
+ * Parte el pedazo [a, b) de una línea según sus tramos de color (de a tres: desde, hasta, estilo).
+ * Devuelve los segmentos relativos al pedazo, o null si va sin color.
+ */
+export function segmentar(a: number, b: number, tramos: number[] | null): Segmento[] | null {
+  if (!tramos) return null;
+  const cortes = [a, b];
+  for (let i = 0; i < tramos.length; i += 3) {
+    if (tramos[i + 1] <= a || tramos[i] >= b) continue;
+    cortes.push(Math.max(a, tramos[i]), Math.min(b, tramos[i + 1]));
+  }
+  cortes.sort((x, y) => x - y);
+  const segmentos: Segmento[] = [];
+  let alguna = false;
+  for (let i = 0; i + 1 < cortes.length; i++) {
+    const p = cortes[i];
+    const q = cortes[i + 1];
+    if (p >= q) continue;
+    let clase = '';
+    for (let t = 0; t < tramos.length; t += 3) {
+      if (tramos[t] <= p && p < tramos[t + 1]) {
+        clase = claseDeEstilo(tramos[t + 2]);
+        break;
+      }
+    }
+    if (clase) alguna = true;
+    const ultimo = segmentos[segmentos.length - 1];
+    if (ultimo && ultimo.clase === clase) ultimo.hasta = q - a;
+    else segmentos.push({ desde: p - a, hasta: q - a, clase });
+  }
+  return alguna ? segmentos : null;
 }
