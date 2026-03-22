@@ -191,6 +191,11 @@ export class Registro {
     this.errores++;
   }
 
+  /** Lo que se mandó sin mostrarlo en la consola (eco apagado o modo Teclas). */
+  contarTx(n: number): void {
+    this.bytesTx += n;
+  }
+
   /** La línea recibida que todavía no terminó (-1 si no hay): puede seguir creciendo. */
   get lineaAbierta(): number {
     return this.abierta;

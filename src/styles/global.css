@@ -334,6 +334,21 @@ button, input, select { font: inherit; color: inherit; }
 .envio input:disabled { opacity: .5; }
 .envio .rotulo { color: var(--silk-3); font-size: 0.95rem; }
 .envio .boton { min-height: 44px; }
+.envio input[aria-invalid='true'] { border-color: var(--error); }
+.campo-envio { position: relative; display: flex; flex: 1; min-width: 0; }
+.campo-envio select {
+  flex: none; min-height: 44px; padding: 0 6px 0 10px;
+  border: 1px solid color-mix(in srgb, var(--silk) 32%, transparent); border-right: 0; border-radius: var(--r) 0 0 var(--r);
+  background: var(--mask-3); color: var(--silk); font: 600 0.95rem/1.2 var(--font); cursor: pointer;
+}
+.campo-envio select option { background: var(--mask-3); }
+.campo-envio select:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 25%, transparent); }
+.campo-envio input { border-radius: 0 var(--r) var(--r) 0; }
+.campo-envio .problema {
+  position: absolute; top: 50%; right: 10px; max-width: 60%; padding-left: 10px;
+  overflow: hidden; transform: translateY(-50%); background: var(--mask);
+  color: var(--error); font-size: 0.875rem; white-space: nowrap; text-overflow: ellipsis; pointer-events: none;
+}
 
 /* ---------- Columna derecha ---------- */
 .lateral { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 22px; min-height: 0; }
@@ -386,6 +401,9 @@ button, input, select { font: inherit; color: inherit; }
 .editor .control input.mono { font-family: var(--mono); font-variation-settings: 'wdth' 92; }
 .editor .acciones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
 .editor .acciones .borrar { margin-left: auto; color: var(--error); border-color: color-mix(in srgb, var(--error) 45%, transparent); }
+.editor .control input[aria-invalid='true'] { border-color: var(--error); }
+.editor .ayuda, .editor .problema { margin: -4px 0 0; color: var(--silk-3); font-size: 0.8125rem; line-height: 1.4; }
+.editor .problema { color: var(--error); }
 
 /* ---------- Pantallas más chicas ---------- */
 @media (max-width: 1400px) {
@@ -404,7 +422,7 @@ button, input, select { font: inherit; color: inherit; }
 @media (max-width: 640px) {
   .puerto, .trabajo { padding-left: 12px; padding-right: 12px; }
   .envio { flex-wrap: wrap; }
-  .envio input { flex-basis: 100%; }
+  .campo-envio { flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .led.parpadea { animation: parpadeo 900ms steps(2, jump-none) infinite; }

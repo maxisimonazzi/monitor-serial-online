@@ -203,10 +203,11 @@ export class Monitor {
     });
   }
 
-  /** Manda los bytes y los muestra en la consola. Devuelve false si no se pudo. */
-  async enviar(bytes: Uint8Array): Promise<boolean> {
+  /** Manda los bytes y, con eco, los muestra en la consola. Devuelve false si no se pudo. */
+  async enviar(bytes: Uint8Array, eco = true): Promise<boolean> {
     if (this.estado !== 'conectado' || bytes.length === 0) return false;
-    this.registro.agregarTx(bytes, ahora());
+    if (eco) this.registro.agregarTx(bytes, ahora());
+    else this.registro.contarTx(bytes.length);
     this.encenderLed('tx');
     this.pedirDibujo();
     try {

@@ -1,7 +1,7 @@
 // Lo que el monitor recuerda entre visitas, en el almacenamiento del navegador (no sale de tu compu).
 // Todo lo que se lee se revisa: si algo vino roto o de una versión vieja, se usa el valor de siempre.
 
-import type { Fin } from './envio.ts';
+import type { Fin, Formato } from './envio.ts';
 import type { Opciones, Senales } from './puerto.ts';
 import type { TipoReset } from './reset.ts';
 import type { Hora, Modo } from './vista-consola.ts';
@@ -15,6 +15,9 @@ export interface Ajustes {
   vista: Vista;
   hora: Hora;
   fin: Fin;
+  envio: Formato;
+  /** Mostrar en la consola lo que se manda. */
+  eco: boolean;
 }
 
 export interface Comando {
@@ -22,6 +25,7 @@ export interface Comando {
   nombre: string;
   texto: string;
   fin: Fin;
+  formato: Formato;
 }
 
 export const VELOCIDADES = [300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 74880, 115200, 230400, 250000, 460800, 500000, 921600, 1000000, 2000000];
@@ -33,26 +37,33 @@ export const AJUSTES_INICIALES: Ajustes = {
   vista: 'texto',
   hora: 'reloj',
   fin: 'lf',
+  envio: 'texto',
+  eco: true,
 };
 
 export const COMANDOS_DE_EJEMPLO: Comando[] = [
-  { id: 'ejemplo-1', nombre: 'Prueba AT', texto: 'AT', fin: 'crlf' },
-  { id: 'ejemplo-2', nombre: 'Ayuda', texto: 'help', fin: 'lf' },
+  { id: 'ejemplo-1', nombre: 'Prueba AT', texto: 'AT', fin: 'crlf', formato: 'texto' },
+  { id: 'ejemplo-2', nombre: 'Ayuda', texto: 'help', fin: 'lf', formato: 'texto' },
 ];
 
 const PREFIJO = 'monitor-serie:';
+const FINES_VALIDOS = ['nada', 'lf', 'cr', 'crlf'] as const;
+const FORMATOS_VALIDOS = ['texto', 'escapes', 'hex'] as const;
 
 const uno = <T>(valor: unknown, validos: readonly T[], porDefecto: T): T =>
   validos.includes(valor as T) ? (valor as T) : porDefecto;
+
+const objeto = (x: unknown): Record<string, unknown> => (x && typeof x === 'object' ? (x as Record<string, unknown>) : {});
+const booleano = (x: unknown, porDefecto: boolean): boolean => (typeof x === 'boolean' ? x : porDefecto);
 
 export function velocidadValida(n: unknown): n is number {
   return typeof n === 'number' && Number.isInteger(n) && n >= 50 && n <= 20_000_000;
 }
 
 export function revisarAjustes(x: unknown): Ajustes {
-  const a = (x ?? {}) as Partial<Record<keyof Ajustes, Record<string, unknown> | string>>;
-  const op = (typeof a.opciones === 'object' ? a.opciones : {}) as Record<string, unknown>;
-  const se = (typeof a.senales === 'object' ? a.senales : {}) as Record<string, unknown>;
+  const a = objeto(x);
+  const op = objeto(a.opciones);
+  const se = objeto(a.senales);
   const ini = AJUSTES_INICIALES;
   return {
     opciones: {
@@ -62,29 +73,40 @@ export function revisarAjustes(x: unknown): Ajustes {
       parada: uno(op.parada, [1, 2] as const, ini.opciones.parada),
       flujo: uno(op.flujo, ['none', 'hardware'] as const, ini.opciones.flujo),
     },
-    senales: {
-      dtr: typeof se.dtr === 'boolean' ? se.dtr : ini.senales.dtr,
-      rts: typeof se.rts === 'boolean' ? se.rts : ini.senales.rts,
-    },
+    senales: { dtr: booleano(se.dtr, ini.senales.dtr), rts: booleano(se.rts, ini.senales.rts) },
     reset: uno(a.reset, ['arduino', 'esp32'] as const, ini.reset),
     vista: uno(a.vista, ['texto', 'hex', 'grafico'] as const, ini.vista),
     hora: uno(a.hora, ['no', 'reloj', 'delta'] as const, ini.hora),
-    fin: uno(a.fin, ['nada', 'lf', 'cr', 'crlf'] as const, ini.fin),
+    fin: uno(a.fin, FINES_VALIDOS, ini.fin),
+    envio: uno(a.envio, FORMATOS_VALIDOS, ini.envio),
+    eco: booleano(a.eco, ini.eco),
   };
+}
+
+/** Repara los ids repetidos o que faltan. */
+function conIds<T extends { id: string }>(lista: T[]): T[] {
+  const vistos = new Set<string>();
+  for (const item of lista) {
+    if (!item.id || vistos.has(item.id)) item.id = nuevoId();
+    vistos.add(item.id);
+  }
+  return lista;
 }
 
 export function revisarComandos(x: unknown): Comando[] {
   if (!Array.isArray(x)) return COMANDOS_DE_EJEMPLO.map((c) => ({ ...c }));
-  const vistos = new Set<string>();
   const lista: Comando[] = [];
-  for (const c of x as Record<string, unknown>[]) {
-    if (!c || typeof c.nombre !== 'string' || typeof c.texto !== 'string') continue;
-    let id = typeof c.id === 'string' && c.id ? c.id : nuevoId();
-    if (vistos.has(id)) id = nuevoId();
-    vistos.add(id);
-    lista.push({ id, nombre: c.nombre.slice(0, 80), texto: c.texto.slice(0, 4096), fin: uno(c.fin, ['nada', 'lf', 'cr', 'crlf'] as const, 'lf') });
+  for (const c of x.map(objeto)) {
+    if (typeof c.nombre !== 'string' || typeof c.texto !== 'string') continue;
+    lista.push({
+      id: typeof c.id === 'string' ? c.id : '',
+      nombre: c.nombre.slice(0, 80),
+      texto: c.texto.slice(0, 4096),
+      fin: uno(c.fin, FINES_VALIDOS, 'lf'),
+      formato: uno(c.formato, FORMATOS_VALIDOS, 'texto'),
+    });
   }
-  return lista;
+  return conIds(lista);
 }
 
 export function revisarHistorial(x: unknown): string[] {

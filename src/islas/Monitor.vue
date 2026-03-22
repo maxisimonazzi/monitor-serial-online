@@ -10,19 +10,19 @@ import {
   leer,
   revisarAjustes,
   revisarComandos,
-  revisarHistorial,
   velocidadValida,
   type Ajustes,
   type Comando,
   type Vista,
 } from '../lib/ajustes.ts';
-import { armarEnvio, FINES, Historial, type Fin } from '../lib/envio.ts';
+import { prepararEnvio } from '../lib/envio.ts';
 import { entero, tamano } from '../lib/formato.ts';
 import { Monitor, type Estado } from '../lib/monitor.ts';
 import { resumen, type Entradas } from '../lib/puerto.ts';
 import { RESETS } from '../lib/reset.ts';
 import type { Hora } from '../lib/vista-consola.ts';
 import { estiloDeSerie } from '../lib/vista-grafico.ts';
+import BarraEnvio from './BarraEnvio.vue';
 import Interruptor from './Interruptor.vue';
 import PanelComandos from './PanelComandos.vue';
 import Segmentos from './Segmentos.vue';
@@ -45,7 +45,6 @@ const PARADAS = [
   { valor: 1 as const, texto: '1' },
   { valor: 2 as const, texto: '2' },
 ];
-const OPCIONES_FIN = (Object.keys(FINES) as Fin[]).map((valor) => ({ valor, texto: FINES[valor].texto }));
 const ENTRADAS = [
   { clave: 'cts', texto: 'CTS', titulo: 'Clear To Send' },
   { clave: 'dsr', texto: 'DSR', titulo: 'Data Set Ready' },
@@ -63,7 +62,6 @@ const entradas = ref<Entradas | null>(null);
 const contadores = reactive({ rx: 0, tx: 0, errores: 0, lineas: 0, descartadas: 0, nuevas: 0 });
 const series = ref<{ nombre: string; visible: boolean; ultimo: string; color: string; punteada: boolean }[]>([]);
 const hayDatos = ref(false);
-const mensaje = ref('');
 const velocidadTexto = ref(String(ajustes.opciones.baudios));
 const velocidadMala = ref(false);
 
@@ -79,7 +77,6 @@ const ledTx = ref<HTMLElement | null>(null);
 const campoBuscar = ref<HTMLInputElement | null>(null);
 
 let monitor: Monitor | null = null;
-let historial = new Historial();
 let lineasAlPausar = 0;
 let versionSeries = -1;
 let reloj = 0;
@@ -252,28 +249,13 @@ function teclaGlobal(e: KeyboardEvent): void {
 
 // ---------- Envío ----------
 
-function enviarMensaje(): void {
-  if (!conectado.value || !monitor) return;
-  const texto = mensaje.value;
-  if (texto === '' && ajustes.fin === 'nada') return;
-  historial.agregar(texto);
-  guardar('historial', historial.todos());
-  mensaje.value = '';
-  void monitor.enviar(armarEnvio(texto, ajustes.fin));
-}
-
-function teclaMensaje(e: KeyboardEvent): void {
-  if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-  const texto = e.key === 'ArrowUp' ? historial.anterior(mensaje.value) : historial.siguiente();
-  if (texto === null) return;
-  e.preventDefault();
-  mensaje.value = texto;
-  const campo = e.target as HTMLInputElement;
-  requestAnimationFrame(() => campo.setSelectionRange(texto.length, texto.length));
+function enviarBytes(bytes: Uint8Array, eco: boolean): void {
+  void monitor?.enviar(bytes, eco);
 }
 
 function enviarComando(c: Comando): void {
-  void monitor?.enviar(armarEnvio(c.texto, c.fin));
+  const envio = prepararEnvio(c.texto, c.fin, c.formato);
+  if (envio.bytes) void monitor?.enviar(envio.bytes, ajustes.eco);
 }
 
 // ---------- Arranque ----------
@@ -282,7 +264,6 @@ onMounted(async () => {
   Object.assign(ajustes, leer('ajustes', revisarAjustes));
   velocidadTexto.value = String(ajustes.opciones.baudios);
   comandos.value = leer('comandos', revisarComandos);
-  historial = new Historial(leer('historial', revisarHistorial));
 
   // Solo en desarrollo: ?simular pone un puerto de mentira para probar sin placa
   if (import.meta.env.DEV) {
@@ -576,24 +557,7 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
-        <form class="envio" @submit.prevent="enviarMensaje">
-          <label class="solo-lector" for="mensaje">Mensaje para enviar</label>
-          <input
-            id="mensaje"
-            v-model="mensaje"
-            autocomplete="off"
-            spellcheck="false"
-            :disabled="!conectado"
-            :placeholder="conectado ? 'Escribí y Enter para enviar   ·   ↑ ↓ para lo que mandaste antes' : 'Conectá una placa para enviar'"
-            @keydown="teclaMensaje"
-          />
-          <span class="rotulo">Fin</span>
-          <Segmentos v-model="ajustes.fin" :opciones="OPCIONES_FIN" etiqueta="Fin de línea" />
-          <button class="boton" type="submit" :disabled="!conectado">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
-            Enviar
-          </button>
-        </form>
+        <BarraEnvio v-model:modo="ajustes.envio" v-model:fin="ajustes.fin" v-model:eco="ajustes.eco" :conectado="conectado" @enviar="enviarBytes" />
       </div>
 
       <div class="lateral">
