@@ -67,16 +67,23 @@ const mensaje = ref('');
 const velocidadTexto = ref(String(ajustes.opciones.baudios));
 const velocidadMala = ref(false);
 
+const buscando = ref(false);
+const textoBuscar = ref('');
+const filtrar = ref(false);
+const busqueda = reactive({ total: 0, actual: 0, alDia: true });
+
 const salida = ref<HTMLElement | null>(null);
 const lienzo = ref<HTMLCanvasElement | null>(null);
 const ledRx = ref<HTMLElement | null>(null);
 const ledTx = ref<HTMLElement | null>(null);
+const campoBuscar = ref<HTMLInputElement | null>(null);
 
 let monitor: Monitor | null = null;
 let historial = new Historial();
 let lineasAlPausar = 0;
 let versionSeries = -1;
 let reloj = 0;
+let demoraBusqueda = 0;
 
 const conectado = computed(() => estado.value === 'conectado');
 const ocupado = computed(() => estado.value === 'abriendo' || estado.value === 'cerrando');
@@ -99,6 +106,13 @@ const subtitulo = computed(() => {
   if (conectado.value) return puerto.id || resumen(ajustes.opciones);
   return puerto.nombre ? 'desconectado' : 'elegilo con Conectar';
 });
+const cuentaBusqueda = computed(() => {
+  if (!textoBuscar.value) return '';
+  const falta = busqueda.alDia ? '' : '…';
+  if (busqueda.total === 0) return busqueda.alDia ? 'Ninguna' : 'Buscando…';
+  if (busqueda.actual) return `${entero(busqueda.actual)} de ${entero(busqueda.total)}${falta}`;
+  return `${entero(busqueda.total)} ${busqueda.total === 1 ? 'línea' : 'líneas'}${falta}`;
+});
 
 const numeroSerie = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 3 });
 
@@ -112,6 +126,7 @@ function actualizar(): void {
   contadores.descartadas = r.descartadas;
   contadores.nuevas = siguiendo.value ? 0 : monitor.lineasTotales - lineasAlPausar;
   hayDatos.value = r.n > 0;
+  if (buscando.value) Object.assign(busqueda, monitor.estadoBusqueda);
   // Con la consola en pausa, los valores de las series quedan como en el gráfico
   if (siguiendo.value && monitor.series.version !== versionSeries) leerSeries();
 }
@@ -191,6 +206,50 @@ function exportar(): void {
   monitor?.exportar(ajustes.hora);
 }
 
+// ---------- Búsqueda ----------
+
+function abrirBusqueda(): void {
+  buscando.value = true;
+  requestAnimationFrame(() => {
+    campoBuscar.value?.focus();
+    campoBuscar.value?.select();
+  });
+}
+
+function cerrarBusqueda(): void {
+  buscando.value = false;
+  textoBuscar.value = '';
+  filtrar.value = false;
+  monitor?.buscar('');
+  monitor?.filtrar(false);
+}
+
+function irA(paso: 1 | -1): void {
+  if (!monitor) return;
+  clearTimeout(demoraBusqueda);
+  monitor.buscar(textoBuscar.value);
+  monitor.irACoincidencia(paso);
+  Object.assign(busqueda, monitor.estadoBusqueda);
+}
+
+function teclaBuscar(e: KeyboardEvent): void {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    irA(e.shiftKey ? -1 : 1);
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    cerrarBusqueda();
+  }
+}
+
+/** Ctrl+F busca en la consola: el buscador del navegador no ve las líneas que no están en pantalla. */
+function teclaGlobal(e: KeyboardEvent): void {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f' && ajustes.vista !== 'grafico' && !vacio.value) {
+    e.preventDefault();
+    abrirBusqueda();
+  }
+}
+
 // ---------- Envío ----------
 
 function enviarMensaje(): void {
@@ -256,6 +315,7 @@ onMounted(async () => {
   monitor.ponerHora(ajustes.hora);
   monitor.ponerVista(ajustes.vista);
   reloj = window.setInterval(actualizar, 250);
+  window.addEventListener('keydown', teclaGlobal);
 
   watch(ajustes, () => guardar('ajustes', ajustes), { deep: true });
   watch(comandos, () => guardar('comandos', comandos.value), { deep: true });
@@ -271,16 +331,30 @@ onMounted(async () => {
   );
   watch(
     () => ajustes.vista,
-    (v) => monitor?.ponerVista(v),
+    (v) => {
+      if (v === 'grafico' && buscando.value) cerrarBusqueda();
+      monitor?.ponerVista(v);
+    },
   );
   watch(
     () => ajustes.hora,
     (h) => monitor?.ponerHora(h),
   );
+  watch(textoBuscar, (texto) => {
+    // Se espera a que se termine de escribir: buscar en un millón de líneas lleva su tiempo
+    clearTimeout(demoraBusqueda);
+    demoraBusqueda = window.setTimeout(() => {
+      monitor?.buscar(texto);
+      if (monitor) Object.assign(busqueda, monitor.estadoBusqueda);
+    }, 150);
+  });
+  watch(filtrar, (si) => monitor?.filtrar(si));
 });
 
 onBeforeUnmount(() => {
   clearInterval(reloj);
+  clearTimeout(demoraBusqueda);
+  window.removeEventListener('keydown', teclaGlobal);
   monitor?.destruir();
 });
 </script>
@@ -376,6 +450,17 @@ onBeforeUnmount(() => {
               <Segmentos v-model="ajustes.hora" :opciones="HORAS" etiqueta="Hora de cada línea" chicos />
             </div>
             <span class="empuje"></span>
+            <button
+              v-if="ajustes.vista !== 'grafico'"
+              class="boton boton-sec boton-chico"
+              type="button"
+              :aria-pressed="buscando"
+              title="Buscar en todo lo que llegó (Ctrl+F)"
+              @click="buscando ? cerrarBusqueda() : abrirBusqueda()"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="m20 20-4.5-4.5" /></svg>
+              Buscar
+            </button>
             <button class="boton boton-sec boton-chico" type="button" title="Borra la consola, el gráfico y los contadores" @click="limpiar">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
               Limpiar
@@ -383,6 +468,31 @@ onBeforeUnmount(() => {
             <button class="boton boton-sec boton-chico" type="button" :disabled="!hayDatos" title="Baja todo lo que hay en la consola, con la hora como la estás viendo" @click="exportar">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
               Exportar .txt
+            </button>
+          </div>
+
+          <div v-if="buscando && !vacio" class="barra-buscar" role="search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="m20 20-4.5-4.5" /></svg>
+            <input
+              ref="campoBuscar"
+              v-model="textoBuscar"
+              type="search"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Buscar en todo lo que llegó"
+              aria-label="Buscar en la consola"
+              @keydown="teclaBuscar"
+            />
+            <span class="cuenta" aria-live="polite">{{ cuentaBusqueda }}</span>
+            <button class="boton boton-sec boton-mini" type="button" :disabled="!textoBuscar || !busqueda.total" title="Anterior (Shift+Enter)" aria-label="Anterior" @click="irA(-1)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
+            </button>
+            <button class="boton boton-sec boton-mini" type="button" :disabled="!textoBuscar || !busqueda.total" title="Siguiente (Enter)" aria-label="Siguiente" @click="irA(1)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            </button>
+            <Interruptor v-model="filtrar" class="chico" texto="Solo esas líneas" titulo="Muestra solo las líneas que tienen lo buscado" :desactivado="!textoBuscar" />
+            <button class="cerrar" type="button" title="Cerrar la búsqueda (Esc)" aria-label="Cerrar la búsqueda" @click="cerrarBusqueda">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
             </button>
           </div>
 
@@ -394,6 +504,9 @@ onBeforeUnmount(() => {
             aria-label="Lo que pasa por el puerto"
             tabindex="0"
           ></div>
+          <p v-if="filtrar && textoBuscar && busqueda.alDia && busqueda.total === 0 && ajustes.vista !== 'grafico'" class="sin-coincidencias">
+            Ninguna línea tiene «{{ textoBuscar }}».
+          </p>
 
           <div v-show="!vacio && ajustes.vista === 'grafico'" class="grafico">
             <div class="series">

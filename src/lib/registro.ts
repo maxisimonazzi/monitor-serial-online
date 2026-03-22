@@ -191,6 +191,11 @@ export class Registro {
     this.errores++;
   }
 
+  /** La línea recibida que todavía no terminó (-1 si no hay): puede seguir creciendo. */
+  get lineaAbierta(): number {
+    return this.abierta;
+  }
+
   /** Borra todo, contadores incluidos. */
   limpiar(): void {
     this.n = 0;

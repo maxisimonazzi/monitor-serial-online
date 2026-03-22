@@ -163,6 +163,7 @@ button, input, select { font: inherit; color: inherit; }
 .interruptor[aria-pressed='true'] .tecla::after { left: 11px; background: var(--gold); }
 .interruptor:hover:not(:disabled) { color: var(--silk); }
 .interruptor:disabled { opacity: .5; cursor: not-allowed; }
+.interruptor.chico { min-height: 34px; padding: 0 10px; font-size: 0.875rem; }
 
 /* ---------- Zona de trabajo ---------- */
 .trabajo {
@@ -195,10 +196,11 @@ button, input, select { font: inherit; color: inherit; }
 
 /* ---------- Consola ---------- */
 .columna-consola { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 14px; min-height: 0; }
-.consola { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.consola { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .consola > .barra-consola { grid-row: 1; }
-.consola > .salida, .consola > .grafico, .consola > .vacio { grid-row: 2; }
-.consola > .pie-consola { grid-row: 3; }
+.consola > .barra-buscar { grid-row: 2; }
+.consola > .salida, .consola > .grafico, .consola > .vacio, .consola > .sin-coincidencias { grid-row: 3; grid-column: 1; }
+.consola > .pie-consola { grid-row: 4; }
 .barra-consola {
   display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px;
   padding: 12px 14px 12px 22px;
@@ -207,6 +209,28 @@ button, input, select { font: inherit; color: inherit; }
 .barra-consola .rotulo { color: var(--silk-3); font-size: 0.95rem; }
 .grupo { display: inline-flex; align-items: center; gap: 8px; }
 .empuje { flex: 1; }
+/* Buscar: aparece abajo de la barra, como el buscador de un navegador */
+.barra-buscar {
+  display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 22px;
+  border-bottom: 1px solid var(--silk-faint); background: var(--mask-2);
+}
+.barra-buscar > svg { flex: none; width: 16px; height: 16px; color: var(--silk-3); }
+.barra-buscar input {
+  flex: 1; min-width: 0; max-width: 420px; min-height: 36px; padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--silk) 32%, transparent); border-radius: var(--r);
+  background: var(--mask); color: var(--silk); font: 500 0.95rem var(--mono); font-variation-settings: 'wdth' 92;
+}
+.barra-buscar input::placeholder { color: var(--silk-3); font-family: var(--font); }
+.barra-buscar input:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 25%, transparent); }
+.barra-buscar .cuenta { min-width: 8.5em; color: var(--silk-3); font: 500 0.8125rem/1 var(--mono); font-variation-settings: 'wdth' 92; white-space: nowrap; }
+.barra-buscar .boton-mini { padding: 0 8px; }
+.cerrar {
+  display: grid; place-items: center; flex: none; width: 32px; height: 32px; margin-left: auto;
+  border: 1px solid transparent; border-radius: var(--r); background: transparent; color: var(--silk-3); cursor: pointer;
+}
+.cerrar:hover { border-color: var(--silk-line); color: var(--silk); }
+.cerrar svg { width: 15px; height: 15px; }
+.sin-coincidencias { align-self: center; justify-self: center; margin: 0; color: var(--silk-3); pointer-events: none; }
 
 /* La salida: solo están en la página las filas que se ven (ver vista-consola.ts) */
 .salida {
@@ -234,6 +258,7 @@ button, input, select { font: inherit; color: inherit; }
 .f.tx, .f.tx .d { color: var(--cu-lit); }
 .f.aviso { color: var(--silk-3); }
 .f.aviso.error, .f.aviso.error .d { color: var(--error); }
+.f.ma { background: color-mix(in srgb, var(--gold) 10%, transparent); }
 
 /* Colores de la terminal: c es la letra, b el fondo (0 = invertido sin color) */
 .x .c0 { color: var(--mask); } .x .b0 { background: var(--silk); }
@@ -247,6 +272,8 @@ button, input, select { font: inherit; color: inherit; }
 .x .b13 { background: var(--a13); } .x .b14 { background: var(--a14); } .x .b15 { background: var(--a15); } .x .b16 { background: var(--a16); }
 .x .n { font-weight: 700; } .x .t { opacity: .6; } .x .i { font-style: italic; }
 .x .s { text-decoration: underline; text-underline-offset: 3px; }
+/* Lo buscado */
+.x .m { border-radius: 2px; background: color-mix(in srgb, var(--gold) 40%, transparent); color: var(--silk); }
 
 .modo-hex .f { grid-template-columns: var(--c-hora, 0) var(--c-dir, 2ch) var(--c-pos) var(--c-bytes) minmax(0, 1fr); }
 .modo-hex .f .x { display: none; }

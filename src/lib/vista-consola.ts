@@ -3,8 +3,10 @@
 // millón. El corte de las líneas largas lo hacemos acá (la letra es de ancho fijo), así cada fila de
 // pantalla mide siempre lo mismo y se puede saber qué hay en cualquier altura sin medir nada.
 //
-// Encima de eso: los colores de la terminal.
+// Encima de eso: los colores de la terminal, lo buscado resaltado y, si se filtra, solo las líneas
+// con lo buscado (las demás ocupan cero filas en el índice).
 
+import { posiciones, type Busqueda } from './busqueda.ts';
 import { filaHex, horaDelta, horaReloj, posicionHex } from './formato.ts';
 import { IndiceFilas } from './indice-filas.ts';
 import { claseDeEstilo, type Visible } from './limpieza.ts';
@@ -37,11 +39,13 @@ interface Segmento {
 interface Linea {
   k: number;
   vista: Visible | null;
+  marcas: number[] | null;
 }
 
 export class VistaConsola {
   private readonly caja: HTMLElement;
   private readonly registro: Registro;
+  private readonly busqueda: Busqueda;
   private readonly relleno: HTMLDivElement;
   private readonly capa: HTMLDivElement;
   private readonly sonda: HTMLSpanElement;
@@ -61,14 +65,18 @@ export class VistaConsola {
   private scrollPropio = -1;
   private pedido = 0;
   private siguiendo = true;
+  private filtrando = false;
+  /** La línea elegida con ↑ ↓ en la búsqueda (-1 si ninguna). */
+  private actual = -1;
   private readonly observador: ResizeObserver;
 
   /** Avisa cuando la consola deja de seguir lo último (o vuelve a seguirlo). */
   alCambiarSeguimiento: ((siguiendo: boolean) => void) | null = null;
 
-  constructor(caja: HTMLElement, registro: Registro) {
+  constructor(caja: HTMLElement, registro: Registro, busqueda: Busqueda) {
     this.caja = caja;
     this.registro = registro;
+    this.busqueda = busqueda;
     this.relleno = document.createElement('div');
     this.relleno.className = 'salida-alto';
     this.capa = document.createElement('div');
@@ -79,9 +87,11 @@ export class VistaConsola {
     this.sonda.textContent = '0'.repeat(100);
     caja.replaceChildren(this.relleno, this.capa, this.sonda);
 
-    this.indiceTexto = new IndiceFilas((k) => Math.max(1, Math.ceil(registro.ancho[k] / this.columnas)));
+    // Filtrando, las líneas sin lo buscado (o que todavía no se revisaron) ocupan cero filas
+    const oculta = (k: number) => this.filtrando && this.busqueda.activa && !this.busqueda.coincide[k];
+    this.indiceTexto = new IndiceFilas((k) => (oculta(k) ? 0 : Math.max(1, Math.ceil(registro.ancho[k] / this.columnas))));
     this.indiceHex = new IndiceFilas((k) =>
-      registro.tipoDe(k) >= AVISO ? 1 : Math.max(1, Math.ceil(registro.largo[k] / this.porFila)),
+      oculta(k) ? 0 : registro.tipoDe(k) >= AVISO ? 1 : Math.max(1, Math.ceil(registro.largo[k] / this.porFila)),
     );
 
     caja.addEventListener('scroll', this.alScroll, { passive: true });
@@ -135,6 +145,48 @@ export class VistaConsola {
     if (!this.pedido) this.pedido = requestAnimationFrame(this.dibujar);
   }
 
+  // ---------- Búsqueda ----------
+
+  /** Busca: lo encontrado se resalta y, si se está filtrando, quedan solo esas líneas. */
+  ponerBusqueda(texto: string): void {
+    if (!this.busqueda.poner(texto)) return;
+    this.actual = -1;
+    this.pedirDibujo();
+  }
+
+  ponerFiltro(filtrar: boolean): void {
+    if (filtrar === this.filtrando) return;
+    const arriba = this.actual >= 0 ? this.actual : this.lineaArriba();
+    this.filtrando = filtrar;
+    this.indiceTexto.actualizar(0, this.registro.n);
+    this.indiceHex.actualizar(0, this.registro.n);
+    if (!this.siguiendo) this.irALinea(arriba);
+    this.pedirDibujo();
+  }
+
+  /** La línea de la coincidencia elegida, o -1. */
+  get lineaActual(): number {
+    return this.actual;
+  }
+
+  /** Salta a la próxima (1) o a la anterior (-1) línea con lo buscado. Devuelve false si no hay ninguna. */
+  irACoincidencia(paso: 1 | -1): boolean {
+    const b = this.busqueda;
+    if (!b.activa) return false;
+    b.avanzar(80);
+    let desde = this.actual;
+    if (desde < 0) desde = paso > 0 ? this.lineaArriba() - 1 : this.lineaAbajo() + 1;
+    const k = paso > 0 ? b.siguiente(desde) : b.anterior(desde);
+    if (k < 0) return false;
+    this.actual = k;
+    this.cambiarSeguimiento(false);
+    this.mostrarLinea(k);
+    this.pedirDibujo();
+    return true;
+  }
+
+  // ---------- Medidas y posición ----------
+
   private cambiarSeguimiento(siguiendo: boolean): void {
     if (siguiendo === this.siguiendo) return;
     this.siguiendo = siguiendo;
@@ -178,22 +230,25 @@ export class VistaConsola {
     this.pedirDibujo();
   }
 
-  /** Pone los índices al día con el registro. */
+  /** Pone los índices al día con el registro y con lo que encontró la búsqueda. */
   private sincronizar(): void {
     const reg = this.registro;
+    const cambioBusqueda = this.busqueda.tomarCambio();
     if (reg.recortes !== this.recortesVistos) {
       // Se descartaron líneas viejas o se limpió todo: se rearma, sin mover lo que se está leyendo
       const arriba = this.siguiendo ? -1 : this.lineaArriba();
       const quitadas = reg.descartadas - this.descartadasVistas;
       this.recortesVistos = reg.recortes;
       this.descartadasVistas = reg.descartadas;
+      this.actual = -1;
       reg.tomarCambios();
       this.indiceTexto.actualizar(0, reg.n);
       this.indiceHex.actualizar(0, reg.n);
       if (arriba >= 0) this.irALinea(quitadas > 0 ? Math.max(0, arriba - quitadas) : 0);
       return;
     }
-    const desde = reg.tomarCambios();
+    let desde = reg.tomarCambios();
+    if (this.filtrando) desde = Math.min(desde, cambioBusqueda);
     if (desde < reg.n || this.indiceTexto.lineas !== reg.n) {
       this.indiceTexto.actualizar(desde, reg.n);
       this.indiceHex.actualizar(desde, reg.n);
@@ -210,28 +265,53 @@ export class VistaConsola {
     return { total, escalado, altoRelleno, vista, visibles, maxScroll: Math.max(0, altoRelleno - vista) };
   }
 
+  /** La primera fila (del índice) que se ve arriba de todo. */
+  private primeraFila(m: ReturnType<VistaConsola['medidas']>): number {
+    const scroll = Math.min(this.caja.scrollTop, m.maxScroll);
+    return m.escalado
+      ? Math.round((m.maxScroll > 0 ? scroll / m.maxScroll : 0) * Math.max(0, m.total - m.visibles + 1))
+      : Math.floor(scroll / this.alto);
+  }
+
   /** La línea que está arriba de todo en la pantalla. */
   private lineaArriba(): number {
     if (this.indice.lineas === 0) return 0;
+    return this.indice.lineaDeFila(this.primeraFila(this.medidas()));
+  }
+
+  /** La última línea que se ve entera. */
+  private lineaAbajo(): number {
+    if (this.indice.lineas === 0) return 0;
     const m = this.medidas();
-    const scroll = Math.min(this.caja.scrollTop, m.maxScroll);
-    const fila = m.escalado
-      ? Math.round((m.maxScroll > 0 ? scroll / m.maxScroll : 0) * Math.max(0, m.total - m.visibles + 1))
-      : Math.floor(scroll / this.alto);
+    const fila = Math.min(this.primeraFila(m) + m.visibles - 2, Math.max(0, m.total - 1));
     return this.indice.lineaDeFila(fila);
   }
 
   private irALinea(k: number): void {
+    this.irAFila(this.indice.inicio(k));
+  }
+
+  private irAFila(fila: number): void {
     if (this.siguiendo) return;
     const m = this.medidas();
     if (this.altoRelleno !== m.altoRelleno) {
       this.altoRelleno = m.altoRelleno;
       this.relleno.style.height = `${m.altoRelleno}px`;
     }
-    const fila = this.indice.inicio(k);
     const destino = m.escalado ? (fila / Math.max(1, m.total - m.visibles + 1)) * m.maxScroll : fila * this.alto;
     this.caja.scrollTop = destino;
     this.scrollPropio = this.caja.scrollTop;
+  }
+
+  /** Mueve la consola lo justo para que se vea la línea, con un poco de lo anterior arriba. */
+  private mostrarLinea(k: number): void {
+    this.sincronizar();
+    const m = this.medidas();
+    const fila = this.indice.inicio(k);
+    const primera = this.primeraFila(m);
+    // Se deja quieta si la línea ya se ve entera (la primera fila puede estar cortada por arriba)
+    if (fila > primera && fila < primera + m.visibles - 3) return;
+    this.irAFila(Math.max(0, fila - 3));
   }
 
   private alScroll = (): void => {
@@ -248,8 +328,12 @@ export class VistaConsola {
     if (this.siguiendo && sel && !sel.isCollapsed && sel.anchorNode && this.caja.contains(sel.anchorNode)) this.pausar();
   };
 
+  // ---------- Dibujo ----------
+
   private dibujar = (): void => {
     this.pedido = 0;
+    // La búsqueda revisa de a poco; mientras le falte, se sigue en el próximo cuadro
+    if (!this.busqueda.avanzar(6)) this.pedirDibujo();
     this.sincronizar();
     if (this.caja.clientHeight === 0) return;
 
@@ -262,35 +346,24 @@ export class VistaConsola {
     this.scrollPropio = this.caja.scrollTop;
 
     const scroll = Math.min(this.caja.scrollTop, m.maxScroll);
-    let primera: number;
-    let arriba: number;
-    if (!m.escalado) {
-      primera = Math.floor(scroll / this.alto);
-      arriba = primera * this.alto;
-    } else {
-      primera = Math.round((m.maxScroll > 0 ? scroll / m.maxScroll : 0) * Math.max(0, m.total - m.visibles + 1));
-      arriba = scroll;
-    }
-    this.capa.style.transform = `translateY(${arriba}px)`;
+    const primera = this.primeraFila(m);
+    this.capa.style.transform = `translateY(${m.escalado ? scroll : primera * this.alto}px)`;
     this.asegurarFilas(m.visibles);
 
     const indice = this.indice;
     let linea = m.total > 0 ? indice.lineaDeFila(primera) : -1;
-    let dentro = linea >= 0 ? primera - indice.inicio(linea) : 0;
     let datos: Linea | null = null;
     for (let r = 0; r < m.visibles; r++) {
       const fila = this.filas[r];
-      if (linea < 0 || linea >= this.registro.n) {
+      const f = primera + r;
+      if (linea < 0 || f >= m.total) {
         this.escribir(fila, 'f vacia', ['', '', '', '', '', '']);
         continue;
       }
+      // Las líneas que ocupan cero filas (filtradas) se saltean
+      while (indice.inicio(linea + 1) <= f) linea++;
       if (datos?.k !== linea) datos = this.datosDe(linea);
-      this.pintar(fila, datos, dentro);
-      dentro++;
-      if (primera + r + 1 >= indice.inicio(linea + 1)) {
-        linea++;
-        dentro = 0;
-      }
+      this.pintar(fila, datos, f - indice.inicio(linea));
     }
   };
 
@@ -299,7 +372,12 @@ export class VistaConsola {
     const rx = reg.tipoDe(k) === RX;
     const necesitaTexto = this.modo === 'texto' || !rx;
     const vista = necesitaTexto ? reg.visibleDe(k) : null;
-    return { k, vista };
+    let marcas: number[] | null = null;
+    if (this.modo === 'texto' && vista && this.busqueda.activa) {
+      marcas = posiciones(vista.texto, this.busqueda.consulta);
+      if (!marcas.length) marcas = null;
+    }
+    return { k, vista, marcas };
   }
 
   private pintar(fila: Fila, l: Linea, j: number): void {
@@ -308,14 +386,15 @@ export class VistaConsola {
     const tipo = reg.tipoDe(k);
     const hora = j === 0 && reg.empiezaRenglon(k) ? this.textoHora(k) : '';
     const dir = j === 0 ? (tipo === TX ? '→' : tipo >= AVISO ? '•' : '') : '';
-    const clase = CLASES[tipo];
+    let clase = CLASES[tipo];
+    if (k === this.actual) clase += ' ma';
 
     if (this.modo === 'texto') {
       const texto = l.vista!.texto;
       const c = this.columnas;
       const a = j * c;
       const b = Math.min(texto.length, a + c);
-      const segmentos = segmentar(a, b, l.vista!.tramos);
+      const segmentos = segmentar(a, b, l.vista!.tramos, l.marcas);
       this.escribir(fila, clase, [hora, dir, texto.slice(a, b), '', '', ''], segmentos);
       return;
     }
@@ -351,7 +430,7 @@ export class VistaConsola {
     }
   }
 
-  /** El texto de la fila en pedazos con su clase (los colores de la terminal). */
+  /** El texto de la fila en pedazos con su clase (colores de la terminal y lo buscado). */
   private escribirSegmentos(fila: Fila, texto: string, segmentos: Segmento[]): void {
     let clave = `${texto}\u0001`;
     for (const s of segmentos) clave += `${s.desde},${s.hasta},${s.clase};`;
@@ -390,15 +469,23 @@ export class VistaConsola {
 }
 
 /**
- * Parte el pedazo [a, b) de una línea según sus tramos de color (de a tres: desde, hasta, estilo).
- * Devuelve los segmentos relativos al pedazo, o null si va sin color.
+ * Parte el pedazo [a, b) de una línea según sus tramos de color (de a tres: desde, hasta, estilo) y lo
+ * buscado (de a dos: desde, hasta). Devuelve los segmentos relativos al pedazo, o null si va sin nada.
  */
-export function segmentar(a: number, b: number, tramos: number[] | null): Segmento[] | null {
-  if (!tramos) return null;
+export function segmentar(a: number, b: number, tramos: number[] | null, marcas: number[] | null): Segmento[] | null {
+  if (!tramos && !marcas) return null;
   const cortes = [a, b];
-  for (let i = 0; i < tramos.length; i += 3) {
-    if (tramos[i + 1] <= a || tramos[i] >= b) continue;
-    cortes.push(Math.max(a, tramos[i]), Math.min(b, tramos[i + 1]));
+  if (tramos) {
+    for (let i = 0; i < tramos.length; i += 3) {
+      if (tramos[i + 1] <= a || tramos[i] >= b) continue;
+      cortes.push(Math.max(a, tramos[i]), Math.min(b, tramos[i + 1]));
+    }
+  }
+  if (marcas) {
+    for (let i = 0; i < marcas.length; i += 2) {
+      if (marcas[i + 1] <= a || marcas[i] >= b) continue;
+      cortes.push(Math.max(a, marcas[i]), Math.min(b, marcas[i + 1]));
+    }
   }
   cortes.sort((x, y) => x - y);
   const segmentos: Segmento[] = [];
@@ -408,10 +495,20 @@ export function segmentar(a: number, b: number, tramos: number[] | null): Segmen
     const q = cortes[i + 1];
     if (p >= q) continue;
     let clase = '';
-    for (let t = 0; t < tramos.length; t += 3) {
-      if (tramos[t] <= p && p < tramos[t + 1]) {
-        clase = claseDeEstilo(tramos[t + 2]);
-        break;
+    if (tramos) {
+      for (let t = 0; t < tramos.length; t += 3) {
+        if (tramos[t] <= p && p < tramos[t + 1]) {
+          clase = claseDeEstilo(tramos[t + 2]);
+          break;
+        }
+      }
+    }
+    if (marcas) {
+      for (let t = 0; t < marcas.length; t += 2) {
+        if (marcas[t] <= p && p < marcas[t + 1]) {
+          clase = clase ? `${clase} m` : 'm';
+          break;
+        }
       }
     }
     if (clase) alguna = true;

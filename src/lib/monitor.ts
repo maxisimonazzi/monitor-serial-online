@@ -1,8 +1,9 @@
-// El que une todo: el puerto, el registro, la consola, el gráfico y los LEDs.
+// El que une todo: el puerto, el registro, la consola, el gráfico, la búsqueda y los LEDs.
 // Vue maneja los botones; lo que pasa muchas veces por segundo se hace acá, sin pasar por Vue.
 
 import { describirPuerto } from './adaptadores.ts';
 import type { Vista } from './ajustes.ts';
+import { Busqueda } from './busqueda.ts';
 import { textoParaExportar, bajarArchivo } from './exportar.ts';
 import { nombreArchivo } from './formato.ts';
 import { ahora, hayWebSerial, Puerto, resumen, type Entradas, type Opciones, type Senales } from './puerto.ts';
@@ -42,6 +43,7 @@ function mensajeDeApertura(e: unknown): string {
 export class Monitor {
   readonly registro = new Registro();
   readonly series = new Series();
+  readonly busqueda = new Busqueda(this.registro);
   private readonly puerto: Puerto;
   private readonly avisos: AvisosMonitor;
   private estado: Estado;
@@ -83,7 +85,7 @@ export class Monitor {
   }
 
   montar(salida: HTMLElement, lienzo: HTMLCanvasElement, leds: { rx: HTMLElement; tx: HTMLElement }): void {
-    this.consola = new VistaConsola(salida, this.registro);
+    this.consola = new VistaConsola(salida, this.registro, this.busqueda);
     this.consola.alCambiarSeguimiento = (siguiendo) => {
       this.pausadoEn = siguiendo ? 0 : ahora();
       this.avisos.seguimiento(siguiendo);
@@ -241,6 +243,27 @@ export class Monitor {
     this.pedirDibujo();
     this.avisos.error(detalle);
     this.ponerEstado('desconectado');
+  }
+
+  // ---------- Búsqueda ----------
+
+  buscar(texto: string): void {
+    this.consola?.ponerBusqueda(texto);
+  }
+
+  filtrar(si: boolean): void {
+    this.consola?.ponerFiltro(si);
+  }
+
+  irACoincidencia(paso: 1 | -1): boolean {
+    return this.consola?.irACoincidencia(paso) ?? false;
+  }
+
+  /** Cuántas líneas tienen lo buscado y en cuál está parada la búsqueda (0 si en ninguna). */
+  get estadoBusqueda(): { total: number; actual: number; alDia: boolean } {
+    const b = this.busqueda;
+    const linea = this.consola?.lineaActual ?? -1;
+    return { total: b.total, actual: linea >= 0 && b.coincide[linea] ? b.numero(linea) : 0, alDia: b.alDia };
   }
 
   // ---------- Señales que llegan de la placa ----------
