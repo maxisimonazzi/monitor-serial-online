@@ -349,6 +349,8 @@ button, input, select { font: inherit; color: inherit; }
   overflow: hidden; transform: translateY(-50%); background: var(--mask);
   color: var(--error); font-size: 0.875rem; white-space: nowrap; text-overflow: ellipsis; pointer-events: none;
 }
+.envio.teclas input { caret-color: var(--gold); }
+.envio.teclas input:focus { border-color: var(--gold); }
 
 /* ---------- Columna derecha ---------- */
 .lateral { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 22px; min-height: 0; }

@@ -241,6 +241,8 @@ function teclaBuscar(e: KeyboardEvent): void {
 
 /** Ctrl+F busca en la consola: el buscador del navegador no ve las líneas que no están en pantalla. */
 function teclaGlobal(e: KeyboardEvent): void {
+  // En modo Teclas, Ctrl+F ya se fue a la placa
+  if (e.defaultPrevented) return;
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f' && ajustes.vista !== 'grafico' && !vacio.value) {
     e.preventDefault();
     abrirBusqueda();

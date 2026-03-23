@@ -7,6 +7,8 @@ import type { TipoReset } from './reset.ts';
 import type { Hora, Modo } from './vista-consola.ts';
 
 export type Vista = Modo | 'grafico';
+/** Cómo se manda lo que se escribe abajo: un formato, o tecla por tecla. */
+export type ModoEnvio = Formato | 'teclas';
 
 export interface Ajustes {
   opciones: Opciones;
@@ -15,7 +17,7 @@ export interface Ajustes {
   vista: Vista;
   hora: Hora;
   fin: Fin;
-  envio: Formato;
+  envio: ModoEnvio;
   /** Mostrar en la consola lo que se manda. */
   eco: boolean;
 }
@@ -49,6 +51,7 @@ export const COMANDOS_DE_EJEMPLO: Comando[] = [
 const PREFIJO = 'monitor-serie:';
 const FINES_VALIDOS = ['nada', 'lf', 'cr', 'crlf'] as const;
 const FORMATOS_VALIDOS = ['texto', 'escapes', 'hex'] as const;
+const MODOS_ENVIO = ['texto', 'escapes', 'hex', 'teclas'] as const;
 
 const uno = <T>(valor: unknown, validos: readonly T[], porDefecto: T): T =>
   validos.includes(valor as T) ? (valor as T) : porDefecto;
@@ -78,7 +81,7 @@ export function revisarAjustes(x: unknown): Ajustes {
     vista: uno(a.vista, ['texto', 'hex', 'grafico'] as const, ini.vista),
     hora: uno(a.hora, ['no', 'reloj', 'delta'] as const, ini.hora),
     fin: uno(a.fin, FINES_VALIDOS, ini.fin),
-    envio: uno(a.envio, FORMATOS_VALIDOS, ini.envio),
+    envio: uno(a.envio, MODOS_ENVIO, ini.envio),
     eco: booleano(a.eco, ini.eco),
   };
 }
