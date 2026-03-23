@@ -3,6 +3,7 @@
 
 import type { Fin, Formato } from './envio.ts';
 import type { Opciones, Senales } from './puerto.ts';
+import { COLORES_REGLA, type Regla } from './reglas.ts';
 import type { TipoReset } from './reset.ts';
 import type { Hora, Modo } from './vista-consola.ts';
 
@@ -46,6 +47,11 @@ export const AJUSTES_INICIALES: Ajustes = {
 export const COMANDOS_DE_EJEMPLO: Comando[] = [
   { id: 'ejemplo-1', nombre: 'Prueba AT', texto: 'AT', fin: 'crlf', formato: 'texto' },
   { id: 'ejemplo-2', nombre: 'Ayuda', texto: 'help', fin: 'lf', formato: 'texto' },
+];
+
+export const REGLAS_DE_EJEMPLO: Regla[] = [
+  { id: 'regla-1', activa: true, patron: 'error', color: 'rojo', pausar: false, responder: '', formato: 'texto', fin: 'lf' },
+  { id: 'regla-2', activa: true, patron: 'Guru Meditation', color: 'rojo', pausar: true, responder: '', formato: 'texto', fin: 'lf' },
 ];
 
 const PREFIJO = 'monitor-serie:';
@@ -107,6 +113,25 @@ export function revisarComandos(x: unknown): Comando[] {
       texto: c.texto.slice(0, 4096),
       fin: uno(c.fin, FINES_VALIDOS, 'lf'),
       formato: uno(c.formato, FORMATOS_VALIDOS, 'texto'),
+    });
+  }
+  return conIds(lista);
+}
+
+export function revisarReglas(x: unknown): Regla[] {
+  if (!Array.isArray(x)) return REGLAS_DE_EJEMPLO.map((r) => ({ ...r }));
+  const lista: Regla[] = [];
+  for (const r of x.map(objeto)) {
+    if (typeof r.patron !== 'string') continue;
+    lista.push({
+      id: typeof r.id === 'string' ? r.id : '',
+      activa: booleano(r.activa, true),
+      patron: r.patron.slice(0, 500),
+      color: uno(r.color, ['', ...(Object.keys(COLORES_REGLA) as (keyof typeof COLORES_REGLA)[])], ''),
+      pausar: booleano(r.pausar, false),
+      responder: typeof r.responder === 'string' ? r.responder.slice(0, 4096) : '',
+      formato: uno(r.formato, FORMATOS_VALIDOS, 'texto'),
+      fin: uno(r.fin, FINES_VALIDOS, 'lf'),
     });
   }
   return conIds(lista);

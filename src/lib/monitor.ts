@@ -1,13 +1,15 @@
-// El que une todo: el puerto, el registro, la consola, el gráfico, la búsqueda y los LEDs.
+// El que une todo: el puerto, el registro, la consola, el gráfico, la búsqueda, las reglas y los LEDs.
 // Vue maneja los botones; lo que pasa muchas veces por segundo se hace acá, sin pasar por Vue.
 
 import { describirPuerto } from './adaptadores.ts';
 import type { Vista } from './ajustes.ts';
 import { Busqueda } from './busqueda.ts';
+import { prepararEnvio } from './envio.ts';
 import { textoParaExportar, bajarArchivo } from './exportar.ts';
 import { nombreArchivo } from './formato.ts';
 import { ahora, hayWebSerial, Puerto, resumen, type Entradas, type Opciones, type Senales } from './puerto.ts';
 import { Registro } from './registro.ts';
+import { Reglas, type Regla } from './reglas.ts';
 import { resetear, RESETS, type TipoReset } from './reset.ts';
 import { leerValores, Series } from './series.ts';
 import { VistaConsola, type Hora } from './vista-consola.ts';
@@ -31,6 +33,9 @@ const ERRORES_DE_LINEA: Record<string, string> = {
   BreakError: 'La placa mandó una señal de break',
 };
 
+/** Una regla que contesta más de esto por segundo se frena: seguro se está contestando a sí misma. */
+const RESPUESTAS_POR_SEGUNDO = 5;
+
 function mensajeDeApertura(e: unknown): string {
   const nombre = (e as DOMException)?.name;
   if (nombre === 'InvalidStateError') return 'El puerto ya está abierto en esta página';
@@ -44,6 +49,7 @@ export class Monitor {
   readonly registro = new Registro();
   readonly series = new Series();
   readonly busqueda = new Busqueda(this.registro);
+  readonly reglas = new Reglas();
   private readonly puerto: Puerto;
   private readonly avisos: AvisosMonitor;
   private estado: Estado;
@@ -66,6 +72,11 @@ export class Monitor {
   private fallasSondeo = 0;
   private ultimoErrorLinea = { nombre: '', t: 0 };
 
+  /** Reglas que se dispararon mientras se guardaba lo que llegó: se atienden al terminar. */
+  private disparos: Regla[] = [];
+  private respuestas = new Map<string, number[]>();
+  private frenadas = new Map<string, number>();
+
   constructor(avisos: AvisosMonitor) {
     this.avisos = avisos;
     this.estado = hayWebSerial() ? 'desconectado' : 'sin-soporte';
@@ -77,6 +88,7 @@ export class Monitor {
     this.registro.alCompletar = (t, texto) => {
       const valores = leerValores(texto);
       if (valores) this.series.agregar(t, valores);
+      for (const regla of this.reglas.disparadas(texto)) this.disparos.push(regla);
     };
   }
 
@@ -85,7 +97,7 @@ export class Monitor {
   }
 
   montar(salida: HTMLElement, lienzo: HTMLCanvasElement, leds: { rx: HTMLElement; tx: HTMLElement }): void {
-    this.consola = new VistaConsola(salida, this.registro, this.busqueda);
+    this.consola = new VistaConsola(salida, this.registro, this.busqueda, this.reglas);
     this.consola.alCambiarSeguimiento = (siguiendo) => {
       this.pausadoEn = siguiendo ? 0 : ahora();
       this.avisos.seguimiento(siguiendo);
@@ -226,6 +238,7 @@ export class Monitor {
     this.registro.agregarRx(bytes, t);
     this.encenderLed('rx');
     this.pedirDibujo();
+    if (this.disparos.length) this.atenderDisparos();
   }
 
   private alErrorDeLinea(nombre: string): void {
@@ -244,6 +257,42 @@ export class Monitor {
     this.pedirDibujo();
     this.avisos.error(detalle);
     this.ponerEstado('desconectado');
+  }
+
+  // ---------- Reglas ----------
+
+  ponerReglas(lista: Regla[]): void {
+    this.reglas.poner(lista);
+    this.consola?.pedirDibujo();
+  }
+
+  private atenderDisparos(): void {
+    const lista = this.disparos;
+    this.disparos = [];
+    const t = ahora();
+    let pausar: Regla | null = null;
+    for (const regla of lista) {
+      if (regla.pausar && !pausar) pausar = regla;
+      if (!regla.responder || this.estado !== 'conectado') continue;
+      // Si contesta sin parar (la placa repite lo que le mandamos), se frena y se avisa una vez
+      const recientes = (this.respuestas.get(regla.id) ?? []).filter((x) => t - x < 1000);
+      if (recientes.length >= RESPUESTAS_POR_SEGUNDO) {
+        if (t - (this.frenadas.get(regla.id) ?? 0) > 10_000) {
+          this.frenadas.set(regla.id, t);
+          this.registro.agregarAviso(`La regla «${regla.patron}» se frenó: contestaba más de ${RESPUESTAS_POR_SEGUNDO} veces por segundo`, t, true);
+        }
+        continue;
+      }
+      recientes.push(t);
+      this.respuestas.set(regla.id, recientes);
+      const envio = prepararEnvio(regla.responder, regla.fin, regla.formato);
+      if (envio.bytes) void this.enviar(envio.bytes);
+    }
+    if (pausar && this.consola?.estaSiguiendo) {
+      this.registro.agregarAviso(`Pausa: llegó «${pausar.patron}»`, t);
+      this.consola.pausarAlFinal();
+    }
+    this.pedirDibujo();
   }
 
   // ---------- Búsqueda ----------

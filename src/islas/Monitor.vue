@@ -5,11 +5,13 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   AJUSTES_INICIALES,
   COMANDOS_DE_EJEMPLO,
+  REGLAS_DE_EJEMPLO,
   VELOCIDADES,
   guardar,
   leer,
   revisarAjustes,
   revisarComandos,
+  revisarReglas,
   velocidadValida,
   type Ajustes,
   type Comando,
@@ -19,12 +21,14 @@ import { prepararEnvio } from '../lib/envio.ts';
 import { entero, tamano } from '../lib/formato.ts';
 import { Monitor, type Estado } from '../lib/monitor.ts';
 import { resumen, type Entradas } from '../lib/puerto.ts';
+import type { Regla } from '../lib/reglas.ts';
 import { RESETS } from '../lib/reset.ts';
 import type { Hora } from '../lib/vista-consola.ts';
 import { estiloDeSerie } from '../lib/vista-grafico.ts';
 import BarraEnvio from './BarraEnvio.vue';
 import Interruptor from './Interruptor.vue';
-import PanelComandos from './PanelComandos.vue';
+import ListaComandos from './ListaComandos.vue';
+import ListaReglas from './ListaReglas.vue';
 import Segmentos from './Segmentos.vue';
 
 const VISTAS: { valor: Vista; texto: string }[] = [
@@ -51,9 +55,15 @@ const ENTRADAS = [
   { clave: 'dcd', texto: 'DCD', titulo: 'Data Carrier Detect' },
   { clave: 'ri', texto: 'RI', titulo: 'Ring Indicator' },
 ] as const;
+const PESTANAS = [
+  { valor: 'comandos', texto: 'Comandos' },
+  { valor: 'reglas', texto: 'Reglas' },
+] as const;
 
 const ajustes = reactive<Ajustes>(structuredClone(AJUSTES_INICIALES));
 const comandos = ref<Comando[]>(COMANDOS_DE_EJEMPLO.map((c) => ({ ...c })));
+const reglas = ref<Regla[]>(REGLAS_DE_EJEMPLO.map((r) => ({ ...r })));
+const pestana = ref<(typeof PESTANAS)[number]['valor']>('comandos');
 const estado = ref<Estado>('desconectado');
 const puerto = reactive({ nombre: '', id: '' });
 const error = ref('');
@@ -266,6 +276,7 @@ onMounted(async () => {
   Object.assign(ajustes, leer('ajustes', revisarAjustes));
   velocidadTexto.value = String(ajustes.opciones.baudios);
   comandos.value = leer('comandos', revisarComandos);
+  reglas.value = leer('reglas', revisarReglas);
 
   // Solo en desarrollo: ?simular pone un puerto de mentira para probar sin placa
   if (import.meta.env.DEV) {
@@ -295,6 +306,7 @@ onMounted(async () => {
   if (import.meta.env.DEV && new URLSearchParams(location.search).has('simular')) {
     (window as unknown as { monitor: Monitor }).monitor = monitor;
   }
+  monitor.ponerReglas(reglas.value);
   monitor.ponerHora(ajustes.hora);
   monitor.ponerVista(ajustes.vista);
   reloj = window.setInterval(actualizar, 250);
@@ -302,6 +314,14 @@ onMounted(async () => {
 
   watch(ajustes, () => guardar('ajustes', ajustes), { deep: true });
   watch(comandos, () => guardar('comandos', comandos.value), { deep: true });
+  watch(
+    reglas,
+    () => {
+      guardar('reglas', reglas.value);
+      monitor?.ponerReglas(reglas.value);
+    },
+    { deep: true },
+  );
   watch(
     () => JSON.stringify(ajustes.opciones),
     () => {
@@ -590,7 +610,22 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
-        <PanelComandos v-model="comandos" :conectado="conectado" @enviar="enviarComando" />
+        <section class="huella comandos" data-ref="S1" aria-label="Comandos y reglas">
+          <div class="panel-cabeza pestanas" role="tablist" aria-label="Qué mostrar">
+            <button
+              v-for="p in PESTANAS"
+              :key="p.valor"
+              type="button"
+              role="tab"
+              :aria-selected="pestana === p.valor"
+              @click="pestana = p.valor"
+            >
+              {{ p.texto }}
+            </button>
+          </div>
+          <ListaComandos v-if="pestana === 'comandos'" v-model="comandos" :conectado="conectado" @enviar="enviarComando" />
+          <ListaReglas v-else v-model="reglas" />
+        </section>
       </div>
     </main>
   </div>

@@ -3,14 +3,15 @@
 // millón. El corte de las líneas largas lo hacemos acá (la letra es de ancho fijo), así cada fila de
 // pantalla mide siempre lo mismo y se puede saber qué hay en cualquier altura sin medir nada.
 //
-// Encima de eso: los colores de la terminal, lo buscado resaltado y, si se filtra, solo las líneas
-// con lo buscado (las demás ocupan cero filas en el índice).
+// Encima de eso: los colores de la terminal, lo buscado resaltado, las líneas que pintan las reglas y,
+// si se filtra, solo las líneas con lo buscado (las demás ocupan cero filas en el índice).
 
 import { posiciones, type Busqueda } from './busqueda.ts';
 import { filaHex, horaDelta, horaReloj, posicionHex } from './formato.ts';
 import { IndiceFilas } from './indice-filas.ts';
 import { claseDeEstilo, type Visible } from './limpieza.ts';
 import { AVISO, RX, TX, type Registro } from './registro.ts';
+import type { Reglas } from './reglas.ts';
 
 export type Modo = 'texto' | 'hex';
 export type Hora = 'no' | 'reloj' | 'delta';
@@ -40,12 +41,14 @@ interface Linea {
   k: number;
   vista: Visible | null;
   marcas: number[] | null;
+  color: number;
 }
 
 export class VistaConsola {
   private readonly caja: HTMLElement;
   private readonly registro: Registro;
   private readonly busqueda: Busqueda;
+  private readonly reglas: Reglas;
   private readonly relleno: HTMLDivElement;
   private readonly capa: HTMLDivElement;
   private readonly sonda: HTMLSpanElement;
@@ -73,10 +76,11 @@ export class VistaConsola {
   /** Avisa cuando la consola deja de seguir lo último (o vuelve a seguirlo). */
   alCambiarSeguimiento: ((siguiendo: boolean) => void) | null = null;
 
-  constructor(caja: HTMLElement, registro: Registro, busqueda: Busqueda) {
+  constructor(caja: HTMLElement, registro: Registro, busqueda: Busqueda, reglas: Reglas) {
     this.caja = caja;
     this.registro = registro;
     this.busqueda = busqueda;
+    this.reglas = reglas;
     this.relleno = document.createElement('div');
     this.relleno.className = 'salida-alto';
     this.capa = document.createElement('div');
@@ -133,6 +137,21 @@ export class VistaConsola {
   /** Deja de seguir lo último: lo que llega se guarda igual. */
   pausar(): void {
     this.cambiarSeguimiento(false);
+  }
+
+  /** Deja quieta la consola mostrando lo último que llegó (la usa una regla que pausa). */
+  pausarAlFinal(): void {
+    if (!this.siguiendo) return;
+    this.sincronizar();
+    const m = this.medidas();
+    this.cambiarSeguimiento(false);
+    if (this.altoRelleno !== m.altoRelleno) {
+      this.altoRelleno = m.altoRelleno;
+      this.relleno.style.height = `${m.altoRelleno}px`;
+    }
+    this.caja.scrollTop = m.maxScroll;
+    this.scrollPropio = this.caja.scrollTop;
+    this.pedirDibujo();
   }
 
   /** Vuelve a lo último y lo sigue. */
@@ -370,14 +389,15 @@ export class VistaConsola {
   private datosDe(k: number): Linea {
     const reg = this.registro;
     const rx = reg.tipoDe(k) === RX;
-    const necesitaTexto = this.modo === 'texto' || !rx;
+    const necesitaTexto = this.modo === 'texto' || !rx || this.reglas.hayColores;
     const vista = necesitaTexto ? reg.visibleDe(k) : null;
+    const color = rx && vista && this.reglas.hayColores ? this.reglas.colorDe(vista.texto) : 0;
     let marcas: number[] | null = null;
     if (this.modo === 'texto' && vista && this.busqueda.activa) {
       marcas = posiciones(vista.texto, this.busqueda.consulta);
       if (!marcas.length) marcas = null;
     }
-    return { k, vista, marcas };
+    return { k, vista, marcas, color };
   }
 
   private pintar(fila: Fila, l: Linea, j: number): void {
@@ -387,6 +407,7 @@ export class VistaConsola {
     const hora = j === 0 && reg.empiezaRenglon(k) ? this.textoHora(k) : '';
     const dir = j === 0 ? (tipo === TX ? '→' : tipo >= AVISO ? '•' : '') : '';
     let clase = CLASES[tipo];
+    if (l.color) clase += ` r${l.color}`;
     if (k === this.actual) clase += ' ma';
 
     if (this.modo === 'texto') {
@@ -394,7 +415,8 @@ export class VistaConsola {
       const c = this.columnas;
       const a = j * c;
       const b = Math.min(texto.length, a + c);
-      const segmentos = segmentar(a, b, l.vista!.tramos, l.marcas);
+      // Si una regla pinta la línea, manda su color sobre los de la terminal
+      const segmentos = segmentar(a, b, l.color ? null : l.vista!.tramos, l.marcas);
       this.escribir(fila, clase, [hora, dir, texto.slice(a, b), '', '', ''], segmentos);
       return;
     }

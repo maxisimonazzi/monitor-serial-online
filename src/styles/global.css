@@ -153,14 +153,14 @@ button, input, select { font: inherit; color: inherit; }
   border: 1px solid var(--silk-line); border-radius: var(--r); background: transparent;
   color: var(--silk-2); font: 600 0.95rem/1 var(--font); cursor: pointer;
 }
-.interruptor .tecla { position: relative; width: 22px; height: 12px; border: 1px solid var(--silk-3); border-radius: 2px; }
-.interruptor .tecla::after {
+.interruptor .tecla, .activa .tecla { position: relative; width: 22px; height: 12px; border: 1px solid var(--silk-3); border-radius: 2px; }
+.interruptor .tecla::after, .activa .tecla::after {
   content: ""; position: absolute; top: 1px; left: 1px; width: 8px; height: 8px; border-radius: 1px;
   background: var(--silk-3); transition: left 120ms ease-out;
 }
 .interruptor[aria-pressed='true'] { color: var(--silk); background: color-mix(in srgb, var(--gold) 12%, transparent); border-color: color-mix(in srgb, var(--gold) 60%, transparent); }
-.interruptor[aria-pressed='true'] .tecla { border-color: var(--gold); }
-.interruptor[aria-pressed='true'] .tecla::after { left: 11px; background: var(--gold); }
+.interruptor[aria-pressed='true'] .tecla, .activa[aria-pressed='true'] .tecla { border-color: var(--gold); }
+.interruptor[aria-pressed='true'] .tecla::after, .activa[aria-pressed='true'] .tecla::after { left: 11px; background: var(--gold); }
 .interruptor:hover:not(:disabled) { color: var(--silk); }
 .interruptor:disabled { opacity: .5; cursor: not-allowed; }
 .interruptor.chico { min-height: 34px; padding: 0 10px; font-size: 0.875rem; }
@@ -248,6 +248,7 @@ button, input, select { font: inherit; color: inherit; }
   display: grid; grid-template-columns: var(--c-hora, 0) var(--c-dir, 2ch) minmax(0, 1fr);
   height: var(--fila); padding: 0 18px 0 14px;
   white-space: pre; overflow: hidden;
+  box-shadow: inset 3px 0 0 var(--regla, transparent);
 }
 .f:hover { background: color-mix(in srgb, var(--silk) 4%, transparent); }
 .f.vacia:hover { background: none; }
@@ -259,6 +260,11 @@ button, input, select { font: inherit; color: inherit; }
 .f.aviso { color: var(--silk-3); }
 .f.aviso.error, .f.aviso.error .d { color: var(--error); }
 .f.ma { background: color-mix(in srgb, var(--gold) 10%, transparent); }
+
+/* Lo que pinta una regla: la línea entera y una marca a la izquierda */
+.f.r2 { --regla: var(--a2); } .f.r3 { --regla: var(--a3); } .f.r4 { --regla: var(--a4); }
+.f.r5 { --regla: var(--a5); } .f.r6 { --regla: var(--a6); } .f.r9 { --regla: var(--a9); }
+.f .x { color: var(--regla, currentColor); }
 
 /* Colores de la terminal: c es la letra, b el fondo (0 = invertido sin color) */
 .x .c0 { color: var(--mask); } .x .b0 { background: var(--silk); }
@@ -278,7 +284,9 @@ button, input, select { font: inherit; color: inherit; }
 .modo-hex .f { grid-template-columns: var(--c-hora, 0) var(--c-dir, 2ch) var(--c-pos) var(--c-bytes) minmax(0, 1fr); }
 .modo-hex .f .x { display: none; }
 .modo-hex .f .o, .modo-hex .f .b, .modo-hex .f .a { display: block; }
-.modo-hex .f .o, .modo-hex .f .a { color: var(--silk-3); }
+.modo-hex .f .o { color: var(--silk-3); }
+.modo-hex .f .a { color: var(--regla, var(--silk-3)); }
+.modo-hex .f .b { color: var(--regla, currentColor); }
 .modo-hex .f.tx .o, .modo-hex .f.tx .b, .modo-hex .f.tx .a { color: var(--cu-lit); }
 .modo-hex .f.aviso .x { display: block; grid-column: 3 / -1; text-overflow: ellipsis; }
 .modo-hex .f.aviso .o, .modo-hex .f.aviso .b, .modo-hex .f.aviso .a { display: none; }
@@ -397,6 +405,36 @@ button, input, select { font: inherit; color: inherit; }
 .lista-vacia { padding: 14px 16px 14px 22px; color: var(--silk-3); font-size: 0.95rem; }
 .panel-pie { display: flex; align-items: center; gap: 10px; padding: 12px 16px 14px 22px; border-top: 1px solid var(--silk-faint); color: var(--silk-3); font-size: 0.875rem; }
 .panel-pie .boton { margin-left: auto; }
+
+/* Pestañas del panel de la derecha */
+.pestanas { justify-content: flex-start; gap: 2px; padding: 8px 12px 0 14px; }
+.pestanas button {
+  min-height: 40px; padding: 0 10px; border: 0; background: transparent;
+  color: var(--silk-3); font: 650 1rem/1.3 var(--font); cursor: pointer;
+}
+.pestanas button:hover { color: var(--silk); }
+.pestanas button[aria-selected='true'] { color: var(--silk); box-shadow: inset 0 -2px 0 var(--gold); }
+.pestanas button:focus-visible { outline-offset: -3px; }
+
+/* Reglas */
+.regla { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: stretch; border-bottom: 1px solid var(--silk-faint); }
+.regla .activa { display: grid; place-items: center; padding: 0 8px 0 20px; border: 0; background: transparent; cursor: pointer; }
+.regla .abrir { display: grid; gap: 2px; min-width: 0; padding: 9px 16px 9px 6px; border: 0; background: transparent; text-align: left; cursor: pointer; }
+.regla .abrir:hover { background: color-mix(in srgb, var(--gold) 7%, transparent); }
+.regla .patron { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--silk); font: 500 0.875rem/1.35 var(--mono); font-variation-settings: 'wdth' 92; }
+.regla .patron .texto { overflow: hidden; white-space: pre; text-overflow: ellipsis; }
+.regla .resumen { overflow: hidden; color: var(--silk-3); font-size: 0.8125rem; white-space: nowrap; text-overflow: ellipsis; }
+.regla .resumen.error { color: var(--error); }
+.regla:has(.activa[aria-pressed='false']) .abrir > * { opacity: .5; }
+.muestra-color { flex: none; width: 10px; height: 10px; border-radius: 2px; }
+.colores { display: flex; flex-wrap: wrap; gap: 6px; }
+.colores .color {
+  position: relative; width: 30px; height: 30px; padding: 0;
+  border: 1px solid var(--silk-line); border-radius: var(--r); background: var(--muestra, transparent); cursor: pointer;
+}
+.colores .color[aria-pressed='true'] { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
+.colores .ninguno::after { content: ""; position: absolute; top: 50%; left: 5px; right: 5px; height: 1px; background: var(--silk-3); transform: rotate(-45deg); }
+.lista-vacia code { color: var(--silk-2); font: 500 0.8125rem var(--mono); }
 
 .editor { display: grid; gap: 10px; padding: 12px 16px 14px 22px; background: var(--mask-3); border-bottom: 1px solid var(--silk-faint); }
 .editor .control input { min-height: 36px; font-size: 0.95rem; }
