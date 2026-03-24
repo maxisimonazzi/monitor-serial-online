@@ -33,6 +33,18 @@ export interface Comando {
   formato: Formato;
 }
 
+/** Un perfil: cómo se habla con una placa, para volver a eso con un clic. */
+export interface Perfil {
+  id: string;
+  nombre: string;
+  opciones: Opciones;
+  senales: Senales;
+  reset: TipoReset;
+  fin: Fin;
+  envio: ModoEnvio;
+  eco: boolean;
+}
+
 export const VELOCIDADES = [300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 74880, 115200, 230400, 250000, 460800, 500000, 921600, 1000000, 2000000];
 
 export const AJUSTES_INICIALES: Ajustes = {
@@ -141,8 +153,50 @@ export function revisarReglas(x: unknown): Regla[] {
   return conIds(lista);
 }
 
+export function revisarPerfiles(x: unknown): Perfil[] {
+  if (!Array.isArray(x)) return [];
+  const lista: Perfil[] = [];
+  for (const p of x.map(objeto)) {
+    if (typeof p.nombre !== 'string' || !p.nombre.trim()) continue;
+    // Los campos del perfil son los mismos que los de los ajustes: se revisan igual
+    const a = revisarAjustes(p);
+    lista.push({
+      id: typeof p.id === 'string' ? p.id : '',
+      nombre: p.nombre.slice(0, 80),
+      opciones: a.opciones,
+      senales: a.senales,
+      reset: a.reset,
+      fin: a.fin,
+      envio: a.envio,
+      eco: a.eco,
+    });
+  }
+  return conIds(lista);
+}
+
 export function revisarHistorial(x: unknown): string[] {
   return Array.isArray(x) ? x.filter((t): t is string => typeof t === 'string').slice(-100) : [];
+}
+
+/** Lo de los ajustes que guarda un perfil. */
+export function perfilDe(a: Ajustes, nombre: string, id = nuevoId()): Perfil {
+  return {
+    id,
+    nombre,
+    opciones: { ...a.opciones },
+    senales: { ...a.senales },
+    reset: a.reset,
+    fin: a.fin,
+    envio: a.envio,
+    eco: a.eco,
+  };
+}
+
+/** El perfil coincide con cómo está todo ahora. */
+export function perfilEnUso(p: Perfil, a: Ajustes): boolean {
+  const { id: _id, nombre: _nombre, ...resto } = p;
+  const { id: _i, nombre: _n, ...actual } = perfilDe(a, '');
+  return JSON.stringify(resto) === JSON.stringify(actual);
 }
 
 export function nuevoId(): string {

@@ -11,10 +11,12 @@ import {
   leer,
   revisarAjustes,
   revisarComandos,
+  revisarPerfiles,
   revisarReglas,
   velocidadValida,
   type Ajustes,
   type Comando,
+  type Perfil,
   type Vista,
 } from '../lib/ajustes.ts';
 import { prepararEnvio } from '../lib/envio.ts';
@@ -28,6 +30,7 @@ import { estiloDeSerie } from '../lib/vista-grafico.ts';
 import BarraEnvio from './BarraEnvio.vue';
 import Interruptor from './Interruptor.vue';
 import ListaComandos from './ListaComandos.vue';
+import ListaPerfiles from './ListaPerfiles.vue';
 import ListaReglas from './ListaReglas.vue';
 import Segmentos from './Segmentos.vue';
 
@@ -58,11 +61,13 @@ const ENTRADAS = [
 const PESTANAS = [
   { valor: 'comandos', texto: 'Comandos' },
   { valor: 'reglas', texto: 'Reglas' },
+  { valor: 'perfiles', texto: 'Perfiles' },
 ] as const;
 
 const ajustes = reactive<Ajustes>(structuredClone(AJUSTES_INICIALES));
 const comandos = ref<Comando[]>(COMANDOS_DE_EJEMPLO.map((c) => ({ ...c })));
 const reglas = ref<Regla[]>(REGLAS_DE_EJEMPLO.map((r) => ({ ...r })));
+const perfiles = ref<Perfil[]>([]);
 const pestana = ref<(typeof PESTANAS)[number]['valor']>('comandos');
 const estado = ref<Estado>('desconectado');
 const puerto = reactive({ nombre: '', id: '' });
@@ -197,6 +202,17 @@ function resetear(): void {
   void monitor?.resetear(ajustes.reset, { ...ajustes.senales });
 }
 
+function cargarPerfil(p: Perfil): void {
+  Object.assign(ajustes.opciones, p.opciones);
+  Object.assign(ajustes.senales, p.senales);
+  ajustes.reset = p.reset;
+  ajustes.fin = p.fin;
+  ajustes.envio = p.envio;
+  ajustes.eco = p.eco;
+  velocidadTexto.value = String(p.opciones.baudios);
+  velocidadMala.value = false;
+}
+
 // ---------- Consola ----------
 
 function pausar(): void {
@@ -281,6 +297,7 @@ onMounted(async () => {
   velocidadTexto.value = String(ajustes.opciones.baudios);
   comandos.value = leer('comandos', revisarComandos);
   reglas.value = leer('reglas', revisarReglas);
+  perfiles.value = leer('perfiles', revisarPerfiles);
 
   // Solo en desarrollo: ?simular pone un puerto de mentira para probar sin placa
   if (import.meta.env.DEV) {
@@ -319,6 +336,7 @@ onMounted(async () => {
 
   watch(ajustes, () => guardar('ajustes', ajustes), { deep: true });
   watch(comandos, () => guardar('comandos', comandos.value), { deep: true });
+  watch(perfiles, () => guardar('perfiles', perfiles.value), { deep: true });
   watch(
     reglas,
     () => {
@@ -625,7 +643,7 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
-        <section class="huella comandos" data-ref="S1" aria-label="Comandos y reglas">
+        <section class="huella comandos" data-ref="S1" aria-label="Comandos, reglas y perfiles">
           <div class="panel-cabeza pestanas" role="tablist" aria-label="Qué mostrar">
             <button
               v-for="p in PESTANAS"
@@ -639,7 +657,8 @@ onBeforeUnmount(() => {
             </button>
           </div>
           <ListaComandos v-if="pestana === 'comandos'" v-model="comandos" :conectado="conectado" @enviar="enviarComando" />
-          <ListaReglas v-else v-model="reglas" />
+          <ListaReglas v-else-if="pestana === 'reglas'" v-model="reglas" />
+          <ListaPerfiles v-else v-model="perfiles" :ajustes="ajustes" @cargar="cargarPerfil" />
         </section>
       </div>
     </main>
