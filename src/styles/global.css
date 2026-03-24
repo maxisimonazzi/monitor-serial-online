@@ -164,6 +164,7 @@ button, input, select { font: inherit; color: inherit; }
 .interruptor:hover:not(:disabled) { color: var(--silk); }
 .interruptor:disabled { opacity: .5; cursor: not-allowed; }
 .interruptor.chico { min-height: 34px; padding: 0 10px; font-size: 0.875rem; }
+.puerto .reconectar { margin-left: auto; }
 
 /* ---------- Zona de trabajo ---------- */
 .trabajo {

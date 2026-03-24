@@ -15,7 +15,7 @@ import { leerValores, Series } from './series.ts';
 import { VistaConsola, type Hora } from './vista-consola.ts';
 import { VistaGrafico } from './vista-grafico.ts';
 
-export type Estado = 'sin-soporte' | 'desconectado' | 'abriendo' | 'conectado' | 'cerrando';
+export type Estado = 'sin-soporte' | 'desconectado' | 'abriendo' | 'conectado' | 'cerrando' | 'esperando';
 
 export interface AvisosMonitor {
   estado(estado: Estado): void;
@@ -72,6 +72,14 @@ export class Monitor {
   private fallasSondeo = 0;
   private ultimoErrorLinea = { nombre: '', t: 0 };
 
+  /** Con qué se abre (y se reabre si la placa vuelve): lo último que eligió el usuario. */
+  private opciones: Opciones | null = null;
+  private senalesActuales: Senales = { dtr: true, rts: true };
+  private reconectar = true;
+  private esperado: SerialPortInfo | null = null;
+  private relojEspera = 0;
+  private buscandoPuerto = false;
+
   /** Reglas que se dispararon mientras se guardaba lo que llegó: se atienden al terminar. */
   private disparos: Regla[] = [];
   private respuestas = new Map<string, number[]>();
@@ -114,6 +122,7 @@ export class Monitor {
     clearInterval(this.sondeo);
     clearInterval(this.relojGrafico);
     clearTimeout(this.apagarLeds);
+    this.terminarEspera();
     if (this.pedidoGrafico) cancelAnimationFrame(this.pedidoGrafico);
     void this.puerto.cerrar();
   }
@@ -133,8 +142,10 @@ export class Monitor {
   }
 
   conectar(op: Opciones, senales: Senales): Promise<void> {
+    this.opciones = op;
+    this.senalesActuales = senales;
     return this.enFila(async () => {
-      if (this.estado !== 'desconectado') return;
+      if (this.estado !== 'desconectado' && this.estado !== 'esperando') return;
       let port: SerialPort | null;
       try {
         port = await this.puerto.elegir();
@@ -143,22 +154,28 @@ export class Monitor {
         return;
       }
       if (!port) return;
+      if (this.estado === 'esperando') this.terminarEspera();
       await this.abrir(port, op, senales, 'Conectado');
     });
   }
 
-  private async abrir(port: SerialPort, op: Opciones, senales: Senales, que: string): Promise<void> {
-    this.ponerEstado('abriendo');
+  /**
+   * Abre el puerto. Con `silencioso` (al probar si volvió la placa), mientras prueba y si falla no
+   * cambia el estado ni anota nada: se sigue esperando.
+   */
+  private async abrir(port: SerialPort, op: Opciones, senales: Senales, que: string, silencioso = false): Promise<boolean> {
+    if (!silencioso) this.ponerEstado('abriendo');
     this.avisos.error('');
     try {
       await this.puerto.abrir(port, op, senales);
     } catch (e) {
+      if (silencioso) return false;
+      this.ponerEstado('desconectado');
       const mensaje = mensajeDeApertura(e);
       this.registro.agregarAviso(mensaje, ahora(), true);
       this.pedirDibujo();
       this.avisos.error(mensaje);
-      this.ponerEstado('desconectado');
-      return;
+      return false;
     }
     const { nombre, id } = describirPuerto(this.puerto.info());
     this.avisos.puerto(nombre, id);
@@ -167,9 +184,14 @@ export class Monitor {
     this.ponerEstado('conectado');
     this.puerto.empezarLectura();
     this.empezarSondeo();
+    return true;
   }
 
   desconectar(): Promise<void> {
+    if (this.estado === 'esperando') {
+      this.dejarDeEsperar();
+      return Promise.resolve();
+    }
     return this.enFila(async () => {
       if (this.estado !== 'conectado') return;
       this.ponerEstado('cerrando');
@@ -183,6 +205,8 @@ export class Monitor {
 
   /** Aplica otras opciones con el puerto abierto: se cierra y se vuelve a abrir. */
   reabrir(op: Opciones, senales: Senales): Promise<void> {
+    this.opciones = op;
+    this.senalesActuales = senales;
     return this.enFila(async () => {
       const port = this.puerto.elegido;
       if (this.estado !== 'conectado' || !port) return;
@@ -194,6 +218,7 @@ export class Monitor {
   }
 
   async senales(s: Senales): Promise<void> {
+    this.senalesActuales = s;
     if (this.estado !== 'conectado') return;
     try {
       await this.puerto.senales(s);
@@ -232,6 +257,68 @@ export class Monitor {
     }
   }
 
+  // ---------- Si la placa se desenchufa y vuelve ----------
+
+  ponerReconectar(si: boolean): void {
+    this.reconectar = si;
+    if (!si && this.estado === 'esperando') this.dejarDeEsperar();
+  }
+
+  private esperar(info: SerialPortInfo): void {
+    this.esperado = info;
+    this.ponerEstado('esperando');
+    navigator.serial?.addEventListener('connect', this.alEnchufar);
+    // Por si el navegador no avisa: se mira cada segundo
+    clearInterval(this.relojEspera);
+    this.relojEspera = window.setInterval(this.alEnchufar, 1000);
+  }
+
+  private terminarEspera(): void {
+    navigator.serial?.removeEventListener('connect', this.alEnchufar);
+    clearInterval(this.relojEspera);
+    this.relojEspera = 0;
+    this.esperado = null;
+  }
+
+  dejarDeEsperar(): void {
+    if (this.estado !== 'esperando') return;
+    this.terminarEspera();
+    this.registro.agregarAviso('Ya no se espera a la placa', ahora());
+    this.pedirDibujo();
+    this.ponerEstado('desconectado');
+  }
+
+  private alEnchufar = (): void => {
+    void this.buscarPuerto();
+  };
+
+  private async buscarPuerto(): Promise<void> {
+    const esperado = this.esperado;
+    if (this.estado !== 'esperando' || !esperado || !this.opciones || this.buscandoPuerto) return;
+    this.buscandoPuerto = true;
+    try {
+      const puertos = (await navigator.serial?.getPorts()) ?? [];
+      // El mismo puerto si el navegador lo conserva; si no, uno con los mismos números USB
+      const anterior = this.puerto.elegido;
+      const port =
+        puertos.find((p) => p === anterior) ??
+        puertos.find((p) => {
+          const i = p.getInfo();
+          return i.usbVendorId === esperado.usbVendorId && i.usbProductId === esperado.usbProductId;
+        });
+      if (!port || this.estado !== 'esperando') return;
+      await this.enFila(async () => {
+        if (this.estado !== 'esperando' || !this.opciones) return;
+        // Si todavía no se deja abrir (recién enchufada, o la tiene otro programa), se sigue esperando
+        if (await this.abrir(port, this.opciones, this.senalesActuales, 'Volvió la placa. Reconectado', true)) this.terminarEspera();
+      });
+    } catch {
+      // se vuelve a probar en el próximo intento
+    } finally {
+      this.buscandoPuerto = false;
+    }
+  }
+
   // ---------- Lo que llega ----------
 
   private alRecibir(bytes: Uint8Array, t: number): void {
@@ -253,8 +340,14 @@ export class Monitor {
 
   private alPerder(detalle: string): void {
     this.pararSondeo();
-    this.registro.agregarAviso(detalle, ahora(), true);
+    const info = this.puerto.info();
+    const vuelve = this.reconectar && info?.usbVendorId !== undefined && this.opciones !== null;
+    this.registro.agregarAviso(vuelve ? `${detalle}. Esperando que vuelva…` : detalle, ahora(), true);
     this.pedirDibujo();
+    if (vuelve) {
+      this.esperar(info!);
+      return;
+    }
     this.avisos.error(detalle);
     this.ponerEstado('desconectado');
   }

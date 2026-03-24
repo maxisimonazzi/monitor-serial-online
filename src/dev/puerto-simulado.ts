@@ -15,6 +15,7 @@ export function instalar(modo: string): void {
   let prev = 0;
   let ms = 0;
   let senales = { dtr: false, rts: false };
+  let enchufado = true;
   let repl = false;
   let escape = 0;
 
@@ -46,6 +47,8 @@ export function instalar(modo: string): void {
     writable: null as WritableStream<Uint8Array> | null,
     getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }),
     async open() {
+      puerto.readable = nuevaLectura();
+      if (!enchufado) throw new DOMException('Failed to open serial port.', 'NetworkError');
       puerto.readable = nuevaLectura();
       let pendiente = '';
       puerto.writable = new WritableStream<Uint8Array>({
@@ -136,7 +139,7 @@ export function instalar(modo: string): void {
     }
   };
 
-  // Desde la consola del navegador: desenchufar() y errorDeTrama() prueban esos caminos sin placa
+  // Desde la consola del navegador: desenchufar(), enchufar() y errorDeTrama() prueban esos caminos sin placa
   const nuevaLectura = () =>
     new ReadableStream<Uint8Array>({
       start: (c) => void (controlador = c),
@@ -144,10 +147,15 @@ export function instalar(modo: string): void {
     });
   Object.assign(window, {
     desenchufar() {
+      enchufado = false;
       clearInterval(reloj);
       controlador?.error(new DOMException('The device has been lost.', 'NetworkError'));
       puerto.readable = null;
       puerto.writable = null;
+    },
+    enchufar() {
+      enchufado = true;
+      serial.dispatchEvent(new Event('connect'));
     },
     errorDeTrama() {
       controlador?.error(new DOMException('Framing error.', 'FramingError'));
@@ -156,7 +164,7 @@ export function instalar(modo: string): void {
   });
 
   const serial = Object.assign(new EventTarget(), {
-    getPorts: async () => [puerto as unknown as SerialPort],
+    getPorts: async () => (enchufado ? [puerto as unknown as SerialPort] : []),
     requestPort: async () => puerto as unknown as SerialPort,
   });
   Object.defineProperty(navigator, 'serial', { value: serial, configurable: true });

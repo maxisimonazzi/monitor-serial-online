@@ -94,7 +94,8 @@ let demoraBusqueda = 0;
 
 const conectado = computed(() => estado.value === 'conectado');
 const ocupado = computed(() => estado.value === 'abriendo' || estado.value === 'cerrando');
-const vacio = computed(() => !hayDatos.value && !conectado.value);
+const esperando = computed(() => estado.value === 'esperando');
+const vacio = computed(() => !hayDatos.value && !conectado.value && !esperando.value);
 
 const titulo = computed(() => {
   switch (estado.value) {
@@ -104,12 +105,15 @@ const titulo = computed(() => {
       return 'Abriendo…';
     case 'cerrando':
       return 'Cerrando…';
+    case 'esperando':
+      return 'Esperando la placa…';
     default:
       return puerto.nombre || 'Sin puerto';
   }
 });
 const subtitulo = computed(() => {
   if (estado.value === 'sin-soporte') return 'usá Chrome o Edge';
+  if (esperando.value) return 'cuando vuelva, se conecta sola';
   if (conectado.value) return puerto.id || resumen(ajustes.opciones);
   return puerto.nombre ? 'desconectado' : 'elegilo con Conectar';
 });
@@ -167,7 +171,7 @@ function alternarSerie(i: number): void {
 
 function alternarConexion(): void {
   if (!monitor) return;
-  if (conectado.value) void monitor.desconectar();
+  if (conectado.value || esperando.value) void monitor.desconectar();
   else void monitor.conectar({ ...ajustes.opciones }, { ...ajustes.senales });
 }
 
@@ -307,6 +311,7 @@ onMounted(async () => {
     (window as unknown as { monitor: Monitor }).monitor = monitor;
   }
   monitor.ponerReglas(reglas.value);
+  monitor.ponerReconectar(ajustes.reconectar);
   monitor.ponerHora(ajustes.hora);
   monitor.ponerVista(ajustes.vista);
   reloj = window.setInterval(actualizar, 250);
@@ -324,9 +329,7 @@ onMounted(async () => {
   );
   watch(
     () => JSON.stringify(ajustes.opciones),
-    () => {
-      if (conectado.value) void monitor?.reabrir({ ...ajustes.opciones }, { ...ajustes.senales });
-    },
+    () => void monitor?.reabrir({ ...ajustes.opciones }, { ...ajustes.senales }),
   );
   watch(
     () => [ajustes.senales.dtr, ajustes.senales.rts],
@@ -342,6 +345,10 @@ onMounted(async () => {
   watch(
     () => ajustes.hora,
     (h) => monitor?.ponerHora(h),
+  );
+  watch(
+    () => ajustes.reconectar,
+    (si) => monitor?.ponerReconectar(si),
   );
   watch(textoBuscar, (texto) => {
     // Se espera a que se termine de escribir: buscar en un millón de líneas lleva su tiempo
@@ -368,18 +375,19 @@ onBeforeUnmount(() => {
     <section class="puerto" aria-label="Puerto">
       <button
         class="boton"
-        :class="{ 'boton-sec': conectado }"
+        :class="{ 'boton-sec': conectado || esperando }"
         type="button"
         :disabled="estado === 'sin-soporte' || ocupado"
+        :title="esperando ? 'Deja de esperar a la placa' : undefined"
         @click="alternarConexion"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7V3M15 7V3M7 7h10v5a5 5 0 0 1-10 0V7ZM12 17v4" /></svg>
-        <span>{{ conectado ? 'Desconectar' : 'Conectar' }}</span>
+        <span>{{ conectado ? 'Desconectar' : esperando ? 'No esperar' : 'Conectar' }}</span>
       </button>
 
       <div class="estado" role="status">
         <div class="linea1">
-          <span class="led" :class="{ on: conectado, parpadea: ocupado }" aria-hidden="true"></span>
+          <span class="led" :class="{ on: conectado, parpadea: ocupado || esperando }" aria-hidden="true"></span>
           <span>{{ titulo }}</span>
         </div>
         <div class="linea2">
@@ -438,6 +446,13 @@ onBeforeUnmount(() => {
           <option value="hardware">Por hardware (RTS/CTS)</option>
         </select>
       </label>
+
+      <Interruptor
+        v-model="ajustes.reconectar"
+        class="reconectar"
+        texto="Reconectar sola"
+        titulo="Si la placa se desenchufa o se reinicia por USB (ESP32-S3, RP2040, Leonardo), la espera y vuelve a conectar con la misma configuración"
+      />
     </section>
 
     <main class="trabajo">

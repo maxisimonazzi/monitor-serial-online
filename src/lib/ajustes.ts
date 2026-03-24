@@ -21,6 +21,8 @@ export interface Ajustes {
   envio: ModoEnvio;
   /** Mostrar en la consola lo que se manda. */
   eco: boolean;
+  /** Si la placa se desenchufa, esperarla y volver a conectar sola. */
+  reconectar: boolean;
 }
 
 export interface Comando {
@@ -42,6 +44,7 @@ export const AJUSTES_INICIALES: Ajustes = {
   fin: 'lf',
   envio: 'texto',
   eco: true,
+  reconectar: true,
 };
 
 export const COMANDOS_DE_EJEMPLO: Comando[] = [
@@ -89,6 +92,7 @@ export function revisarAjustes(x: unknown): Ajustes {
     fin: uno(a.fin, FINES_VALIDOS, ini.fin),
     envio: uno(a.envio, MODOS_ENVIO, ini.envio),
     eco: booleano(a.eco, ini.eco),
+    reconectar: booleano(a.reconectar, ini.reconectar),
   };
 }
 
