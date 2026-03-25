@@ -21,6 +21,7 @@ import {
 } from '../lib/ajustes.ts';
 import { prepararEnvio } from '../lib/envio.ts';
 import { entero, tamano } from '../lib/formato.ts';
+import { puedeGrabar } from '../lib/grabador.ts';
 import { Monitor, type Estado } from '../lib/monitor.ts';
 import { resumen, type Entradas } from '../lib/puerto.ts';
 import type { Regla } from '../lib/reglas.ts';
@@ -84,6 +85,8 @@ const buscando = ref(false);
 const textoBuscar = ref('');
 const filtrar = ref(false);
 const busqueda = reactive({ total: 0, actual: 0, alDia: true });
+const grabacion = reactive({ activa: false, nombre: '', bytes: 0 });
+const sePuedeGrabar = ref(false);
 
 const salida = ref<HTMLElement | null>(null);
 const lienzo = ref<HTMLCanvasElement | null>(null);
@@ -143,6 +146,10 @@ function actualizar(): void {
   contadores.nuevas = siguiendo.value ? 0 : monitor.lineasTotales - lineasAlPausar;
   hayDatos.value = r.n > 0;
   if (buscando.value) Object.assign(busqueda, monitor.estadoBusqueda);
+  const g = monitor.grabador;
+  grabacion.activa = g.activo;
+  grabacion.nombre = g.nombre;
+  grabacion.bytes = g.bytes;
   // Con la consola en pausa, los valores de las series quedan como en el gráfico
   if (siguiendo.value && monitor.series.version !== versionSeries) leerSeries();
 }
@@ -233,6 +240,12 @@ function exportar(): void {
   monitor?.exportar(ajustes.hora);
 }
 
+function alternarGrabacion(): void {
+  if (!monitor) return;
+  if (monitor.grabador.activo) void monitor.pararGrabacion().then(actualizar);
+  else void monitor.grabar().then(actualizar);
+}
+
 // ---------- Búsqueda ----------
 
 function abrirBusqueda(): void {
@@ -298,6 +311,7 @@ onMounted(async () => {
   comandos.value = leer('comandos', revisarComandos);
   reglas.value = leer('reglas', revisarReglas);
   perfiles.value = leer('perfiles', revisarPerfiles);
+  sePuedeGrabar.value = puedeGrabar();
 
   // Solo en desarrollo: ?simular pone un puerto de mentira para probar sin placa
   if (import.meta.env.DEV) {
@@ -497,6 +511,17 @@ onBeforeUnmount(() => {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="m20 20-4.5-4.5" /></svg>
               Buscar
             </button>
+            <button
+              v-if="sePuedeGrabar"
+              class="boton boton-sec boton-chico grabar"
+              type="button"
+              :aria-pressed="grabacion.activa"
+              :title="grabacion.activa ? `Deja de grabar en ${grabacion.nombre}` : 'Graba en un archivo lo que hay en la consola y todo lo que llegue, mientras llega'"
+              @click="alternarGrabacion"
+            >
+              <span class="punto" aria-hidden="true"></span>
+              {{ grabacion.activa ? 'Parar' : 'Grabar' }}
+            </button>
             <button class="boton boton-sec boton-chico" type="button" title="Borra la consola, el gráfico y los contadores" @click="limpiar">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
               Limpiar
@@ -596,6 +621,9 @@ onBeforeUnmount(() => {
             <span><b>{{ entero(contadores.lineas) }}</b> líneas</span>
             <span v-if="contadores.descartadas" title="Para no llenar la memoria, se guardan las últimas líneas: las más viejas se descartaron">
               y {{ entero(contadores.descartadas) }} viejas descartadas
+            </span>
+            <span v-if="grabacion.activa" class="grabando" :title="`Grabando en ${grabacion.nombre}`">
+              <span class="punto" aria-hidden="true"></span>Grabando <b>{{ tamano(grabacion.bytes) }}</b>
             </span>
             <span class="sigue">
               <template v-if="siguiendo">Siguiendo lo último</template>

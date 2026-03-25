@@ -210,6 +210,10 @@ button, input, select { font: inherit; color: inherit; }
 .barra-consola .rotulo { color: var(--silk-3); font-size: 0.95rem; }
 .grupo { display: inline-flex; align-items: center; gap: 8px; }
 .empuje { flex: 1; }
+.grabar .punto, .grabando .punto { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--silk-3); }
+.grabar[aria-pressed='true'] { border-color: color-mix(in srgb, var(--error) 60%, transparent); }
+.grabar[aria-pressed='true'] .punto, .grabando .punto { background: var(--error); }
+
 /* Buscar: aparece abajo de la barra, como el buscador de un navegador */
 .barra-buscar {
   display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 22px;
@@ -322,6 +326,8 @@ button, input, select { font: inherit; color: inherit; }
 .pie-consola .sigue { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
 .pie-consola .sigue .boton { margin-left: 6px; letter-spacing: 0; }
 .pie-consola .pausada { color: var(--silk); }
+.pie-consola .grabando { display: inline-flex; align-items: center; gap: 6px; color: var(--error); }
+.pie-consola .grabando b { color: var(--error); }
 
 /* Sin conexión todavía */
 .vacio { display: grid; place-items: center; min-height: 0; padding: 24px; }

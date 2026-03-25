@@ -7,6 +7,7 @@ import { Busqueda } from './busqueda.ts';
 import { prepararEnvio } from './envio.ts';
 import { textoParaExportar, bajarArchivo } from './exportar.ts';
 import { nombreArchivo } from './formato.ts';
+import { Grabador } from './grabador.ts';
 import { ahora, hayWebSerial, Puerto, resumen, type Entradas, type Opciones, type Senales } from './puerto.ts';
 import { Registro } from './registro.ts';
 import { Reglas, type Regla } from './reglas.ts';
@@ -50,6 +51,7 @@ export class Monitor {
   readonly series = new Series();
   readonly busqueda = new Busqueda(this.registro);
   readonly reglas = new Reglas();
+  readonly grabador = new Grabador(this.registro);
   private readonly puerto: Puerto;
   private readonly avisos: AvisosMonitor;
   private estado: Estado;
@@ -98,6 +100,10 @@ export class Monitor {
       if (valores) this.series.agregar(t, valores);
       for (const regla of this.reglas.disparadas(texto)) this.disparos.push(regla);
     };
+    this.grabador.alFallar = (mensaje) => {
+      this.registro.agregarAviso(mensaje, ahora(), true);
+      this.pedirDibujo();
+    };
   }
 
   get estadoActual(): Estado {
@@ -124,6 +130,7 @@ export class Monitor {
     clearTimeout(this.apagarLeds);
     this.terminarEspera();
     if (this.pedidoGrafico) cancelAnimationFrame(this.pedidoGrafico);
+    void this.grabador.parar();
     void this.puerto.cerrar();
   }
 
@@ -509,13 +516,37 @@ export class Monitor {
   }
 
   limpiar(): void {
+    this.grabador.alLimpiar();
     this.registro.limpiar();
     this.series.limpiar();
     this.consola?.pedirDibujo();
     this.redibujarGrafico();
   }
 
+  // ---------- Archivos ----------
+
   exportar(hora: Hora): void {
     bajarArchivo(nombreArchivo('monitor-serie', 'txt'), textoParaExportar(this.registro, hora));
+  }
+
+  /** Empieza a grabar en un archivo lo que ya está en la consola y todo lo que llegue. */
+  async grabar(): Promise<void> {
+    const info = this.estado === 'conectado' ? describirPuerto(this.puerto.info()) : null;
+    const fecha = new Date().toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
+    const partes = [`Monitor serie · ${fecha}`];
+    if (info) partes.push(info.nombre);
+    if (this.opciones) partes.push(resumen(this.opciones));
+    if (await this.grabador.empezar(nombreArchivo('monitor-serie', 'txt'), `• ${partes.join(' · ')}`)) {
+      this.registro.agregarAviso(`Grabando en ${this.grabador.nombre}`, ahora());
+      this.pedirDibujo();
+    }
+  }
+
+  async pararGrabacion(): Promise<void> {
+    if (!this.grabador.activo) return;
+    const nombre = this.grabador.nombre;
+    this.registro.agregarAviso(`Se dejó de grabar en ${nombre}`, ahora());
+    await this.grabador.parar();
+    this.pedirDibujo();
   }
 }

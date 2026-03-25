@@ -5,19 +5,24 @@ import { horaDelta, horaReloj } from './formato.ts';
 import { AVISO, TX, type Registro } from './registro.ts';
 import type { Hora } from './vista-consola.ts';
 
+/** Una línea del registro como va al archivo, con su salto de línea si termina el renglón. */
+export function lineaParaExportar(reg: Registro, k: number, hora: Hora): string {
+  let s = '';
+  if (reg.empiezaRenglon(k)) {
+    if (hora === 'reloj') s += `${horaReloj(reg.t[k])}  `;
+    else if (hora === 'delta') s += `${horaDelta(k === 0 ? 0 : reg.t[k] - reg.t[k - 1])}  `;
+    const tipo = reg.tipoDe(k);
+    if (tipo === TX) s += '→ ';
+    else if (tipo >= AVISO) s += '• ';
+  }
+  s += reg.textoDe(k);
+  if (reg.terminaRenglon(k)) s += '\n';
+  return s;
+}
+
 export function textoParaExportar(reg: Registro, hora: Hora): string {
   const partes: string[] = [];
-  for (let k = 0; k < reg.n; k++) {
-    if (reg.empiezaRenglon(k)) {
-      if (hora === 'reloj') partes.push(horaReloj(reg.t[k]), '  ');
-      else if (hora === 'delta') partes.push(horaDelta(k === 0 ? 0 : reg.t[k] - reg.t[k - 1]), '  ');
-      const tipo = reg.tipoDe(k);
-      if (tipo === TX) partes.push('→ ');
-      else if (tipo >= AVISO) partes.push('• ');
-    }
-    partes.push(reg.textoDe(k));
-    if (reg.terminaRenglon(k)) partes.push('\n');
-  }
+  for (let k = 0; k < reg.n; k++) partes.push(lineaParaExportar(reg, k, hora));
   return partes.join('');
 }
 
