@@ -5,7 +5,7 @@ import { describirPuerto } from './adaptadores.ts';
 import type { Vista } from './ajustes.ts';
 import { Busqueda } from './busqueda.ts';
 import { prepararEnvio } from './envio.ts';
-import { textoParaExportar, bajarArchivo } from './exportar.ts';
+import { bajarArchivo, csvDeSeries, textoParaExportar } from './exportar.ts';
 import { nombreArchivo } from './formato.ts';
 import { Grabador } from './grabador.ts';
 import { ahora, hayWebSerial, Puerto, resumen, type Entradas, type Opciones, type Senales } from './puerto.ts';
@@ -14,7 +14,7 @@ import { Reglas, type Regla } from './reglas.ts';
 import { resetear, RESETS, type TipoReset } from './reset.ts';
 import { leerValores, Series } from './series.ts';
 import { VistaConsola, type Hora } from './vista-consola.ts';
-import { VistaGrafico } from './vista-grafico.ts';
+import { imagenDelGrafico, VistaGrafico } from './vista-grafico.ts';
 
 export type Estado = 'sin-soporte' | 'desconectado' | 'abriendo' | 'conectado' | 'cerrando' | 'esperando';
 
@@ -59,6 +59,7 @@ export class Monitor {
 
   private consola: VistaConsola | null = null;
   private grafico: VistaGrafico | null = null;
+  private lienzo: HTMLCanvasElement | null = null;
   private vista: Vista = 'texto';
   private pedidoGrafico = 0;
   private relojGrafico = 0;
@@ -118,6 +119,7 @@ export class Monitor {
       if (siguiendo) this.pedirGrafico();
     };
     this.grafico = new VistaGrafico(lienzo, this.series);
+    this.lienzo = lienzo;
     this.ledRx = leds.rx;
     this.ledTx = leds.tx;
     this.avisos.estado(this.estado);
@@ -527,6 +529,22 @@ export class Monitor {
 
   exportar(hora: Hora): void {
     bajarArchivo(nombreArchivo('monitor-serie', 'txt'), textoParaExportar(this.registro, hora));
+  }
+
+  /** Devuelve false si no hay números para exportar. */
+  exportarCsv(): boolean {
+    const csv = csvDeSeries(this.registro);
+    if (!csv) return false;
+    // La marca BOM hace que Excel lea bien los acentos
+    bajarArchivo(nombreArchivo('monitor-serie-datos', 'csv'), `﻿${csv}`, 'text/csv;charset=utf-8');
+    return true;
+  }
+
+  async guardarImagen(series: { nombre: string; variable: string; punteada: boolean; ultimo: string }[]): Promise<void> {
+    if (!this.lienzo) return;
+    this.grafico?.dibujar(this.pausadoEn || ahora());
+    const imagen = await imagenDelGrafico(this.lienzo, series);
+    if (imagen) bajarArchivo(nombreArchivo('monitor-serie-grafico', 'png'), imagen);
   }
 
   /** Empieza a grabar en un archivo lo que ya está en la consola y todo lo que llegue. */

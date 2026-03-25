@@ -76,7 +76,7 @@ const error = ref('');
 const siguiendo = ref(true);
 const entradas = ref<Entradas | null>(null);
 const contadores = reactive({ rx: 0, tx: 0, errores: 0, lineas: 0, descartadas: 0, nuevas: 0 });
-const series = ref<{ nombre: string; visible: boolean; ultimo: string; color: string; punteada: boolean }[]>([]);
+const series = ref<{ nombre: string; visible: boolean; ultimo: string; color: string; variable: string; punteada: boolean }[]>([]);
 const hayDatos = ref(false);
 const velocidadTexto = ref(String(ajustes.opciones.baudios));
 const velocidadMala = ref(false);
@@ -164,8 +164,9 @@ function leerSeries(): void {
     return {
       nombre: x.nombre,
       visible: x.visible,
-      ultimo: Number.isFinite(ultimo) ? numeroSerie.format(ultimo) : '—',
+      ultimo: Number.isFinite(ultimo) ? numeroSerie.format(ultimo) : '–',
       color: `var(${estilo.variable})`,
+      variable: estilo.variable,
       punteada: estilo.punteada,
     };
   });
@@ -238,6 +239,14 @@ function limpiar(): void {
 
 function exportar(): void {
   monitor?.exportar(ajustes.hora);
+}
+
+function exportarCsv(): void {
+  if (monitor && !monitor.exportarCsv()) error.value = 'Todavía no llegaron números para exportar';
+}
+
+function guardarImagen(): void {
+  void monitor?.guardarImagen(series.value.filter((s) => s.visible));
 }
 
 function alternarGrabacion(): void {
@@ -511,6 +520,16 @@ onBeforeUnmount(() => {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="m20 20-4.5-4.5" /></svg>
               Buscar
             </button>
+            <template v-else>
+              <button class="boton boton-sec boton-chico" type="button" :disabled="!series.length" title="Baja todos los números que llegaron, para abrirlos en una planilla" @click="exportarCsv">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
+                CSV
+              </button>
+              <button class="boton boton-sec boton-chico" type="button" :disabled="!series.length" title="Guarda el gráfico como imagen" @click="guardarImagen">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1" /><path d="m4 16 5-5 4 4 2-2 5 5" /></svg>
+                PNG
+              </button>
+            </template>
             <button
               v-if="sePuedeGrabar"
               class="boton boton-sec boton-chico grabar"

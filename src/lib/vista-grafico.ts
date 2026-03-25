@@ -166,3 +166,47 @@ export class VistaGrafico {
     c.stroke();
   }
 }
+
+/** El gráfico como imagen: lo que se ve en el canvas, sobre el fondo, con los nombres de las series arriba. */
+export function imagenDelGrafico(
+  lienzo: HTMLCanvasElement,
+  series: { nombre: string; variable: string; punteada: boolean; ultimo: string }[],
+): Promise<Blob | null> {
+  const css = getComputedStyle(lienzo);
+  const color = (v: string) => css.getPropertyValue(v).trim();
+  const dpr = lienzo.width / Math.max(1, lienzo.getBoundingClientRect().width) || 1;
+  const cabeza = 44;
+  const imagen = document.createElement('canvas');
+  imagen.width = lienzo.width;
+  imagen.height = lienzo.height + Math.round(cabeza * dpr);
+  const c = imagen.getContext('2d');
+  if (!c) return Promise.resolve(null);
+  c.fillStyle = color('--mask') || '#0d0f0e';
+  c.fillRect(0, 0, imagen.width, imagen.height);
+
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.textBaseline = 'middle';
+  let x = 16;
+  const y = cabeza / 2;
+  for (const s of series) {
+    c.strokeStyle = color(s.variable);
+    c.lineWidth = 3;
+    c.setLineDash(s.punteada ? [4, 3] : []);
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(x + 16, y);
+    c.stroke();
+    x += 24;
+    c.font = `600 14px ${color('--font')}`;
+    c.fillStyle = color('--silk');
+    c.fillText(s.nombre, x, y);
+    x += c.measureText(s.nombre).width + 8;
+    c.font = `500 13px ${color('--mono')}`;
+    c.fillStyle = color('--silk-2');
+    c.fillText(s.ultimo, x, y);
+    x += c.measureText(s.ultimo).width + 24;
+  }
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.drawImage(lienzo, 0, Math.round(cabeza * dpr));
+  return new Promise((listo) => imagen.toBlob(listo, 'image/png'));
+}
