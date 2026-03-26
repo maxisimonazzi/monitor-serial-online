@@ -16,6 +16,7 @@ const descripcion = 'Monitor serie en el navegador: mirá y mandá datos por el 
     <meta name="theme-color" content="#0d0f0e" />
     <meta name="color-scheme" content="dark" />
     <link rel="icon" href={`${base}favicon.svg`} type="image/svg+xml" />
+    <link rel="manifest" href={`${base}manifest.webmanifest`} />
   </head>
   <body>
     <header class="cabecera">
@@ -36,5 +37,12 @@ const descripcion = 'Monitor serie en el navegador: mirá y mandá datos por el 
       <p class="bajada">Mirá lo que dice tu placa por el puerto serie. Todo pasa en tu navegador.</p>
     </header>
     <Monitor client:load />
+    <script>
+      // Para andar sin internet y poder instalarlo como app. Solo en lo compilado: en desarrollo molestaría.
+      if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+        const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+        addEventListener('load', () => void navigator.serviceWorker.register(`${base}sw.js`, { scope: base }).catch(() => {}));
+      }
+    </script>
   </body>
 </html>
