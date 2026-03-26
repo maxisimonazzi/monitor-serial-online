@@ -460,10 +460,13 @@ button, input, select { font: inherit; color: inherit; }
 }
 /* Por debajo de una notebook: la página scrollea y los paneles van abajo de la consola */
 @media (max-width: 1080px) {
-  body { overflow: auto; }
-  .trabajo { grid-template-columns: minmax(0, 1fr); }
-  .columna-consola { grid-template-rows: minmax(440px, 70vh) auto; }
-  .lateral { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); grid-template-rows: none; align-items: start; }
+  /* Ya no hay alto fijo: cada parte mide lo que necesita y la página scrollea */
+  html, body { height: auto; }
+  body { overflow: auto; grid-template-rows: auto auto; min-height: 100dvh; }
+  .app { grid-template-rows: auto auto; }
+  .trabajo { grid-template-columns: minmax(0, 1fr); min-height: auto; }
+  .columna-consola { grid-template-rows: minmax(440px, 70vh) auto; min-height: auto; }
+  .lateral { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); grid-template-rows: none; align-items: start; min-height: auto; }
   .comandos .lista { max-height: 320px; }
   .separador { display: none; }
 }
