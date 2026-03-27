@@ -1,9 +1,11 @@
 <script setup lang="ts">
-// La barra de abajo: lo que se le manda a la placa. Texto, texto con escapes, bytes en hex, o tecla por
-// tecla (para el REPL de MicroPython y los menús que esperan una tecla).
+// La barra de abajo: lo que se le manda a la placa. Texto, texto con escapes, bytes en hex (con su suma
+// de control, si se elige una), o tecla por tecla (para el REPL de MicroPython y los menús que esperan
+// una tecla).
 import { computed, onMounted, ref, watch } from 'vue';
 import { guardar, leer, revisarHistorial, type ModoEnvio } from '../lib/ajustes.ts';
-import { FINES, FORMATOS, Historial, prepararEnvio, type Fin } from '../lib/envio.ts';
+import { bytesDeSuma, SUMAS, type Suma } from '../lib/crc.ts';
+import { FINES, FORMATOS, Historial, leerHex, prepararEnvio, textoHex, type Fin } from '../lib/envio.ts';
 import { bytesDePegado, bytesDeTecla } from '../lib/teclas.ts';
 import Interruptor from './Interruptor.vue';
 import Segmentos from './Segmentos.vue';
@@ -11,6 +13,7 @@ import Segmentos from './Segmentos.vue';
 const props = defineProps<{ conectado: boolean }>();
 const modo = defineModel<ModoEnvio>('modo', { required: true });
 const fin = defineModel<Fin>('fin', { required: true });
+const suma = defineModel<Suma>('suma', { required: true });
 const eco = defineModel<boolean>('eco', { required: true });
 const emit = defineEmits<{ enviar: [bytes: Uint8Array, eco: boolean] }>();
 
@@ -19,6 +22,7 @@ const MODOS: { valor: ModoEnvio; texto: string; titulo: string }[] = [
   { valor: 'teclas', texto: 'Teclas', titulo: 'Cada tecla va en el momento, como en una terminal: para el REPL de MicroPython y los menús que esperan una tecla' },
 ];
 const OPCIONES_FIN = (Object.keys(FINES) as Fin[]).map((valor) => ({ valor, texto: FINES[valor].texto }));
+const OPCIONES_SUMA = (Object.keys(SUMAS) as Suma[]).map((valor) => ({ valor, ...SUMAS[valor] }));
 
 const mensaje = ref('');
 const campo = ref<HTMLInputElement | null>(null);
@@ -29,6 +33,12 @@ const teclas = computed(() => modo.value === 'teclas');
 const problema = computed(() => {
   if (modo.value !== 'hex' || !mensaje.value.trim()) return '';
   return prepararEnvio(mensaje.value, fin.value, 'hex').error ?? '';
+});
+/** En hex, la suma que se va a agregar al final, para verla antes de mandar: "+ C5 CD". */
+const vistaSuma = computed(() => {
+  if (modo.value !== 'hex' || suma.value === 'ninguna' || problema.value) return '';
+  const bytes = leerHex(mensaje.value);
+  return typeof bytes === 'string' || !bytes.length ? '' : `+ ${textoHex(bytesDeSuma(suma.value, bytes))}`;
 });
 const ayuda = computed(() => {
   if (!props.conectado) return 'Conectá una placa para enviar';
@@ -51,7 +61,7 @@ function enviarMensaje(): void {
   if (!props.conectado || teclas.value) return;
   const texto = mensaje.value;
   if (texto === '' && (fin.value === 'nada' || modo.value === 'hex')) return;
-  const envio = prepararEnvio(texto, fin.value, modo.value as Exclude<ModoEnvio, 'teclas'>);
+  const envio = prepararEnvio(texto, fin.value, modo.value as Exclude<ModoEnvio, 'teclas'>, suma.value);
   if (!envio.bytes) return;
   historial.agregar(texto);
   guardar('historial', historial.todos());
@@ -130,14 +140,18 @@ defineExpose({ enfocar: () => campo.value?.focus() });
         @paste="pegar"
       />
       <span v-if="problema" id="problema-envio" class="problema" role="alert">{{ problema }}</span>
+      <span v-else-if="vistaSuma" class="extra" :title="`${SUMAS[suma].texto} de lo escrito: va al final`">{{ vistaSuma }}</span>
     </div>
-    <span class="rotulo">Fin</span>
-    <Segmentos
-      v-model="fin"
-      :opciones="OPCIONES_FIN"
-      :etiqueta="teclas ? 'Lo que manda Enter' : 'Fin de línea'"
-      :desactivado="modo === 'hex'"
-    />
+    <template v-if="modo === 'hex'">
+      <label class="rotulo" for="suma-envio">Suma</label>
+      <select id="suma-envio" v-model="suma" class="suma" :title="SUMAS[suma].titulo">
+        <option v-for="o in OPCIONES_SUMA" :key="o.valor" :value="o.valor">{{ o.texto }}</option>
+      </select>
+    </template>
+    <template v-else>
+      <span class="rotulo">Fin</span>
+      <Segmentos v-model="fin" :opciones="OPCIONES_FIN" :etiqueta="teclas ? 'Lo que manda Enter' : 'Fin de línea'" />
+    </template>
     <template v-if="!teclas">
       <Interruptor v-model="eco" texto="Eco" titulo="Mostrar en la consola lo que mandás. Apagalo si la placa ya lo repite." />
       <button class="boton" type="submit" :disabled="!conectado || !!problema">

@@ -1,5 +1,7 @@
-// Lo que se manda: el texto con su fin de línea, en hex o con escapes, y el historial para recorrerlo
-// con ↑ y ↓.
+// Lo que se manda: el texto con su fin de línea, en hex (con su suma de control) o con escapes, y el
+// historial para recorrerlo con ↑ y ↓.
+
+import { conSuma, type Suma } from './crc.ts';
 
 export type Fin = 'nada' | 'lf' | 'cr' | 'crlf';
 
@@ -10,7 +12,10 @@ export const FINES: Record<Fin, { texto: string; bytes: string }> = {
   crlf: { texto: 'CRLF', bytes: '\r\n' },
 };
 
-/** Cómo se lee lo escrito. En hex no se agrega el fin de línea: va lo que se escribe, byte por byte. */
+/**
+ * Cómo se lee lo escrito. En hex no se agrega el fin de línea: va lo que se escribe, byte por byte, y
+ * al final la suma de control si se eligió una.
+ */
 export type Formato = 'texto' | 'escapes' | 'hex';
 
 export const FORMATOS: Record<Formato, { texto: string; titulo: string }> = {
@@ -27,14 +32,22 @@ export function armarEnvio(texto: string, fin: Fin): Uint8Array {
   return codificador.encode(texto + FINES[fin].bytes);
 }
 
-/** Arma los bytes según el formato, o dice qué está mal escrito. */
-export function prepararEnvio(texto: string, fin: Fin, formato: Formato): Envio {
+/** Arma los bytes según el formato, o dice qué está mal escrito. La suma de control va solo en hex. */
+export function prepararEnvio(texto: string, fin: Fin, formato: Formato, suma: Suma = 'ninguna'): Envio {
   if (formato === 'hex') {
     const bytes = leerHex(texto);
-    return typeof bytes === 'string' ? { error: bytes } : { bytes };
+    if (typeof bytes === 'string') return { error: bytes };
+    return { bytes: bytes.length ? conSuma(suma, bytes) : bytes };
   }
   if (formato === 'escapes') return { bytes: unir(leerEscapes(texto), codificador.encode(FINES[fin].bytes)) };
   return { bytes: armarEnvio(texto, fin) };
+}
+
+const HEX = Array.from({ length: 256 }, (_, b) => b.toString(16).toUpperCase().padStart(2, '0'));
+
+/** Los bytes como se escriben en hex: "C5 CD". */
+export function textoHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => HEX[b]).join(' ');
 }
 
 /** "48 6F", "486F", "0x48, 0x6F" o "48:6F" son lo mismo. Devuelve los bytes o el problema. */

@@ -216,6 +216,7 @@ function cargarPerfil(p: Perfil): void {
   ajustes.reset = p.reset;
   ajustes.fin = p.fin;
   ajustes.envio = p.envio;
+  ajustes.suma = p.suma;
   ajustes.eco = p.eco;
   velocidadTexto.value = String(p.opciones.baudios);
   velocidadMala.value = false;
@@ -659,7 +660,14 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
-        <BarraEnvio v-model:modo="ajustes.envio" v-model:fin="ajustes.fin" v-model:eco="ajustes.eco" :conectado="conectado" @enviar="enviarBytes" />
+        <BarraEnvio
+          v-model:modo="ajustes.envio"
+          v-model:fin="ajustes.fin"
+          v-model:suma="ajustes.suma"
+          v-model:eco="ajustes.eco"
+          :conectado="conectado"
+          @enviar="enviarBytes"
+        />
       </div>
 
       <div class="lateral">

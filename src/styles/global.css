@@ -364,6 +364,18 @@ button, input, select { font: inherit; color: inherit; }
   overflow: hidden; transform: translateY(-50%); background: var(--mask);
   color: var(--error); font-size: 0.875rem; white-space: nowrap; text-overflow: ellipsis; pointer-events: none;
 }
+.campo-envio .extra {
+  position: absolute; top: 50%; right: 10px; padding-left: 10px;
+  transform: translateY(-50%); background: var(--mask);
+  color: var(--gold); font: 500 0.875rem var(--mono); font-variation-settings: 'wdth' 92; white-space: nowrap; pointer-events: none;
+}
+.envio select.suma {
+  min-height: 44px; padding: 0 8px 0 10px;
+  border: 1px solid color-mix(in srgb, var(--silk) 32%, transparent); border-radius: var(--r);
+  background: var(--mask-3); color: var(--silk); font: 600 0.95rem/1.2 var(--font); cursor: pointer;
+}
+.envio select.suma option { background: var(--mask-3); }
+.envio select.suma:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 25%, transparent); }
 .envio.teclas input { caret-color: var(--gold); }
 .envio.teclas input:focus { border-color: var(--gold); }
 
