@@ -11,17 +11,21 @@
   [![License](https://img.shields.io/badge/-MIT_LICENSE-yellow.svg?style=for-the-badge)](LICENSE)
 </div>
 
-Monitor y terminal serie que corre en el navegador. Se conecta por USB a una placa (Arduino, ESP32, Raspberry Pi Pico) o a cualquier adaptador USB-serie, muestra lo que llega y le manda texto y comandos. Usa la API Web Serial: no hay que instalar nada y los datos no salen de la computadora.
+Monitor y terminal serie que corre en el navegador. Se conecta por USB a una placa (Arduino, ESP32, Raspberry Pi Pico) o a cualquier adaptador USB-serie, muestra lo que llega y le manda texto, comandos o bytes sueltos. Usa la API Web Serial: no hay que instalar nada y los datos no salen de la computadora.
 
-Está pensado para trabajar con microcontroladores: sigue el ritmo a 921600 baudios sin trabarse y recuerda los ajustes y los comandos de una visita a otra.
+Está pensado para trabajar con microcontroladores: sigue el ritmo a 921600 baudios sin trabarse, reacciona solo a lo que llega y se instala como app para usarlo sin internet.
 
 ## Qué hace
 
 | | Para qué sirve |
 |---|---|
-| **Consola** | Muestra lo que llega en texto, en hex o como gráfico de los números, con la hora de cada línea. Guarda hasta un millón de líneas y, si subís a leer algo, se queda quieta mientras sigue llegando. Exporta todo a `.txt`. |
-| **Envío** | Texto con el fin de línea que pida la placa (nada, LF, CR o CRLF) e historial con las flechas. Los comandos que más se usan se guardan y salen con un clic. |
-| **Puerto y placa** | Velocidad, bits de datos, paridad, bits de parada y control de flujo. DTR y RTS a mano, CTS, DSR, DCD y RI a la vista y reset de Arduino y ESP32 de un clic. Reconoce los adaptadores USB más comunes (CH340, CP2102, FTDI). |
+| **Consola** | Muestra lo que llega en texto, en hex o como gráfico de los números, con la hora de cada línea. Respeta los colores ANSI y el retroceso de la terminal. Guarda hasta un millón de líneas sin trabarse. |
+| **Búsqueda** | Busca en todo lo recibido, no solo en lo que se ve, y puede dejar en la consola solo las líneas que coinciden. |
+| **Envío** | Texto, texto con escapes (`\r`, `\n`, `\xFF`) o bytes en hex, con fin de línea a elección e historial. En modo Teclas cada tecla sale en el momento, para un REPL o un menú. |
+| **Automatización** | Comandos guardados que salen con un clic, y reglas que pintan la línea, pausan la consola o le contestan a la placa cuando llega un texto o una expresión regular. |
+| **Puerto y placa** | DTR y RTS a mano, reset de Arduino y ESP32 de un clic, perfiles con la configuración de cada placa y reconexión sola cuando la placa se reinicia o se vuelve a enchufar. |
+| **Archivos** | Exporta a `.txt` con la hora de cada línea, graba en un archivo mientras llega y baja el gráfico en CSV o PNG. |
+| **App** | Se instala desde el navegador y anda sin internet. |
 
 ## Cómo usarlo
 
