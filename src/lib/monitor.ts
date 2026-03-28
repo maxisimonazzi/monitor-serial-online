@@ -11,6 +11,7 @@ import { Grabador } from './grabador.ts';
 import { ahora, hayWebSerial, Puerto, resumen, type Entradas, type Opciones, type Senales } from './puerto.ts';
 import { Registro } from './registro.ts';
 import { Reglas, type Regla } from './reglas.ts';
+import { esperar, relojDelNavegador } from './reloj.ts';
 import { resetear, RESETS, type TipoReset } from './reset.ts';
 import { leerValores, Series } from './series.ts';
 import { VistaConsola, type Hora } from './vista-consola.ts';
@@ -247,6 +248,18 @@ export class Monitor {
         this.avisos.error('El adaptador no dejó mover DTR o RTS para el reset');
       }
     });
+  }
+
+  /** Mantiene la línea en break `ms` milisegundos (lo usan algunos bootloaders y la consola de Linux). */
+  async mandarBreak(ms: number): Promise<void> {
+    if (this.estado !== 'conectado') return;
+    this.registro.agregarAviso(`Break de ${ms} ms`, ahora());
+    this.pedirDibujo();
+    try {
+      await this.puerto.mandarBreak(ms, (x) => esperar(relojDelNavegador(), x));
+    } catch {
+      this.avisos.error('El adaptador no dejó mandar el break');
+    }
   }
 
   /** Manda los bytes y, con eco, los muestra en la consola. Devuelve false si no se pudo. */

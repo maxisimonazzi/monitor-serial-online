@@ -397,6 +397,7 @@ button, input, select { font: inherit; color: inherit; }
 .dividido select option { background: var(--mask-3); }
 .dividido select:hover:not(:disabled) { border-color: var(--silk); }
 .dividido select:disabled { opacity: .5; cursor: not-allowed; }
+.dividido .boton[aria-pressed='true'] { opacity: 1; border-color: var(--gold); color: var(--gold); }
 
 /* Comandos */
 .comandos { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }

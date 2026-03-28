@@ -5,6 +5,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   AJUSTES_INICIALES,
   COMANDOS_DE_EJEMPLO,
+  DURACIONES_BREAK,
   REGLAS_DE_EJEMPLO,
   VELOCIDADES,
   guardar,
@@ -67,6 +68,7 @@ const PESTANAS = [
 
 const ajustes = reactive<Ajustes>(structuredClone(AJUSTES_INICIALES));
 const comandos = ref<Comando[]>(COMANDOS_DE_EJEMPLO.map((c) => ({ ...c })));
+const enBreak = ref(false);
 const reglas = ref<Regla[]>(REGLAS_DE_EJEMPLO.map((r) => ({ ...r })));
 const perfiles = ref<Perfil[]>([]);
 const pestana = ref<(typeof PESTANAS)[number]['valor']>('comandos');
@@ -208,6 +210,16 @@ function alEscribirVelocidad(e: Event): void {
 
 function resetear(): void {
   void monitor?.resetear(ajustes.reset, { ...ajustes.senales });
+}
+
+async function mandarBreak(): Promise<void> {
+  if (!monitor || enBreak.value) return;
+  enBreak.value = true;
+  try {
+    await monitor.mandarBreak(ajustes.duracionBreak);
+  } finally {
+    enBreak.value = false;
+  }
 }
 
 function cargarPerfil(p: Perfil): void {
@@ -693,6 +705,21 @@ onBeforeUnmount(() => {
               <select v-model="ajustes.reset" aria-label="Cómo se resetea la placa" :title="RESETS[ajustes.reset].detalle">
                 <option value="arduino">Arduino</option>
                 <option value="esp32">ESP32</option>
+              </select>
+            </span>
+            <span class="dividido">
+              <button
+                class="boton boton-sec"
+                type="button"
+                :disabled="!conectado || enBreak"
+                :aria-pressed="enBreak"
+                :title="`Deja la línea en cero (break) ${ajustes.duracionBreak} ms, más o menos. Lo usan algunos bootloaders y la consola de Linux.`"
+                @click="mandarBreak"
+              >
+                Break
+              </button>
+              <select v-model.number="ajustes.duracionBreak" aria-label="Cuánto dura el break" title="Cuánto dura el break">
+                <option v-for="d in DURACIONES_BREAK" :key="d" :value="d">{{ d < 1000 ? `${d} ms` : `${d / 1000} s` }}</option>
               </select>
             </span>
           </div>

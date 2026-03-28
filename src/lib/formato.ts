@@ -22,6 +22,18 @@ export function entero(n: number): string {
   return enteros.format(n);
 }
 
+const hastaUnDecimal = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 });
+
+/** Un tiempo para leer de un vistazo: 500 ms, 1,5 s, 2 min 30 s */
+export function duracion(ms: number): string {
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  if (ms < 59_950) return `${hastaUnDecimal.format(ms / 1000)} s`;
+  const segundos = Math.round(ms / 1000);
+  const min = Math.floor(segundos / 60);
+  const resto = segundos % 60;
+  return resto ? `${min} min ${resto} s` : `${min} min`;
+}
+
 /** 36 B, 48,2 kB, 1,3 MB (múltiplos de 1000, como los muestra el sistema) */
 export function tamano(bytes: number): string {
   if (bytes < 1000) return `${bytes} B`;

@@ -26,6 +26,8 @@ export interface Ajustes {
   eco: boolean;
   /** Si la placa se desenchufa, esperarla y volver a conectar sola. */
   reconectar: boolean;
+  /** Cuánto dura el break, en milisegundos. */
+  duracionBreak: number;
 }
 
 export interface Comando {
@@ -51,6 +53,9 @@ export interface Perfil {
 
 export const VELOCIDADES = [300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 74880, 115200, 230400, 250000, 460800, 500000, 921600, 1000000, 2000000];
 
+/** Las duraciones del break que se pueden elegir, en milisegundos. */
+export const DURACIONES_BREAK = [10, 50, 100, 250, 500, 1000, 2000];
+
 export const AJUSTES_INICIALES: Ajustes = {
   opciones: { baudios: 115200, datos: 8, paridad: 'none', parada: 1, flujo: 'none' },
   senales: { dtr: true, rts: true },
@@ -62,6 +67,7 @@ export const AJUSTES_INICIALES: Ajustes = {
   suma: 'ninguna',
   eco: true,
   reconectar: true,
+  duracionBreak: 250,
 };
 
 export const COMANDOS_DE_EJEMPLO: Comando[] = [
@@ -112,6 +118,7 @@ export function revisarAjustes(x: unknown): Ajustes {
     suma: uno(a.suma, SUMAS_VALIDAS, ini.suma),
     eco: booleano(a.eco, ini.eco),
     reconectar: booleano(a.reconectar, ini.reconectar),
+    duracionBreak: uno(a.duracionBreak, DURACIONES_BREAK, ini.duracionBreak),
   };
 }
 

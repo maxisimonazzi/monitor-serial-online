@@ -147,6 +147,25 @@ export class Puerto {
     return tanda;
   }
 
+  /**
+   * Mantiene la línea en break (en cero) `ms` milisegundos. Va en la misma fila que lo que se escribe:
+   * espera a que salga lo anterior, y lo que se mande mientras sale después.
+   */
+  mandarBreak(ms: number, esperar: (ms: number) => Promise<void>): Promise<void> {
+    const port = this.port;
+    const tanda = this.escritura.then(async () => {
+      if (!port || !this.abierto) throw new Error('El puerto no está abierto');
+      await port.setSignals({ break: true });
+      try {
+        await esperar(ms);
+      } finally {
+        await port.setSignals({ break: false }).catch(() => {});
+      }
+    });
+    this.escritura = tanda.catch(() => {});
+    return tanda;
+  }
+
   async senales(s: Senales): Promise<void> {
     if (!this.port || !this.abierto) return;
     // Con control de flujo por hardware, RTS lo maneja el adaptador

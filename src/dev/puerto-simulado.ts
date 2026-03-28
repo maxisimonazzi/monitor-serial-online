@@ -18,6 +18,7 @@ export function instalar(modo: string): void {
   let enchufado = true;
   let repl = false;
   let escape = 0;
+  let inicioBreak = 0;
 
   const emitir = (s: string) => controlador?.enqueue(cod.encode(s));
   const paso = () => {
@@ -90,6 +91,11 @@ export function instalar(modo: string): void {
       puerto.writable = null;
     },
     async setSignals(s: SerialOutputSignals) {
+      if (s.break === true) inicioBreak = performance.now();
+      else if (s.break === false && inicioBreak) {
+        emitir(`\x1b[0;32mI (${ms}) uart: llegó un break de ${Math.round(performance.now() - inicioBreak)} ms\x1b[0m\r\n`);
+        inicioBreak = 0;
+      }
       const antes = senales;
       senales = { dtr: s.dataTerminalReady ?? senales.dtr, rts: s.requestToSend ?? senales.rts };
       // Reset de ESP32: RTS se suelta con DTR apagado
