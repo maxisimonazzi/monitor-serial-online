@@ -7,6 +7,7 @@ import {
   COMANDOS_DE_EJEMPLO,
   DURACIONES_BREAK,
   REGLAS_DE_EJEMPLO,
+  SECUENCIAS_DE_EJEMPLO,
   VELOCIDADES,
   guardar,
   leer,
@@ -14,6 +15,7 @@ import {
   revisarComandos,
   revisarPerfiles,
   revisarReglas,
+  revisarSecuencias,
   velocidadValida,
   type Ajustes,
   type Comando,
@@ -27,6 +29,7 @@ import { Monitor, type Estado } from '../lib/monitor.ts';
 import { resumen, type Entradas } from '../lib/puerto.ts';
 import type { Regla } from '../lib/reglas.ts';
 import { RESETS } from '../lib/reset.ts';
+import type { Secuencia } from '../lib/secuencias.ts';
 import type { Hora } from '../lib/vista-consola.ts';
 import { estiloDeSerie } from '../lib/vista-grafico.ts';
 import BarraEnvio from './BarraEnvio.vue';
@@ -68,6 +71,9 @@ const PESTANAS = [
 
 const ajustes = reactive<Ajustes>(structuredClone(AJUSTES_INICIALES));
 const comandos = ref<Comando[]>(COMANDOS_DE_EJEMPLO.map((c) => ({ ...c })));
+const secuencias = ref<Secuencia[]>(structuredClone(SECUENCIAS_DE_EJEMPLO));
+/** Lo que se está mandando solo: id del comando o de la secuencia, y cómo va. */
+const enCurso = ref<Record<string, string>>({});
 const enBreak = ref(false);
 const reglas = ref<Regla[]>(REGLAS_DE_EJEMPLO.map((r) => ({ ...r })));
 const perfiles = ref<Perfil[]>([]);
@@ -105,6 +111,7 @@ let demoraBusqueda = 0;
 const conectado = computed(() => estado.value === 'conectado');
 const ocupado = computed(() => estado.value === 'abriendo' || estado.value === 'cerrando');
 const esperando = computed(() => estado.value === 'esperando');
+const hayEnCurso = computed(() => Object.keys(enCurso.value).length > 0);
 const vacio = computed(() => !hayDatos.value && !conectado.value && !esperando.value);
 
 const titulo = computed(() => {
@@ -152,6 +159,7 @@ function actualizar(): void {
   grabacion.activa = g.activo;
   grabacion.nombre = g.nombre;
   grabacion.bytes = g.bytes;
+  if (hayEnCurso.value) enCurso.value = monitor.estadoTareas;
   // Con la consola en pausa, los valores de las series quedan como en el gráfico
   if (siguiendo.value && monitor.series.version !== versionSeries) leerSeries();
 }
@@ -321,8 +329,22 @@ function enviarBytes(bytes: Uint8Array, eco: boolean): void {
 }
 
 function enviarComando(c: Comando): void {
-  const envio = prepararEnvio(c.texto, c.fin, c.formato);
-  if (envio.bytes) void monitor?.enviar(envio.bytes, ajustes.eco);
+  const envio = prepararEnvio(c.texto, c.fin, c.formato, c.suma);
+  if (!envio.bytes) return;
+  if (c.cada > 0) monitor?.repetir(c, envio.bytes, c.cada);
+  else void monitor?.enviar(envio.bytes, ajustes.eco);
+}
+
+function correrSecuencia(s: Secuencia): void {
+  monitor?.correr(s);
+}
+
+function parar(id: string): void {
+  monitor?.parar(id);
+}
+
+function pararTodo(): void {
+  monitor?.pararTodo();
 }
 
 // ---------- Arranque ----------
@@ -331,6 +353,7 @@ onMounted(async () => {
   Object.assign(ajustes, leer('ajustes', revisarAjustes));
   velocidadTexto.value = String(ajustes.opciones.baudios);
   comandos.value = leer('comandos', revisarComandos);
+  secuencias.value = leer('secuencias', revisarSecuencias);
   reglas.value = leer('reglas', revisarReglas);
   perfiles.value = leer('perfiles', revisarPerfiles);
   sePuedeGrabar.value = puedeGrabar();
@@ -357,6 +380,7 @@ onMounted(async () => {
       actualizar();
     },
     entradas: (e) => (entradas.value = e),
+    tareas: (e) => (enCurso.value = e),
   });
   monitor.montar(salida.value!, lienzo.value!, { rx: ledRx.value!, tx: ledTx.value! });
   // Solo en desarrollo con ?simular: el monitor a mano desde la consola del navegador, para medir
@@ -365,6 +389,7 @@ onMounted(async () => {
   }
   monitor.ponerReglas(reglas.value);
   monitor.ponerReconectar(ajustes.reconectar);
+  monitor.ponerEco(ajustes.eco);
   monitor.ponerHora(ajustes.hora);
   monitor.ponerVista(ajustes.vista);
   reloj = window.setInterval(actualizar, 250);
@@ -372,6 +397,7 @@ onMounted(async () => {
 
   watch(ajustes, () => guardar('ajustes', ajustes), { deep: true });
   watch(comandos, () => guardar('comandos', comandos.value), { deep: true });
+  watch(secuencias, () => guardar('secuencias', secuencias.value), { deep: true });
   watch(perfiles, () => guardar('perfiles', perfiles.value), { deep: true });
   watch(
     reglas,
@@ -403,6 +429,10 @@ onMounted(async () => {
   watch(
     () => ajustes.reconectar,
     (si) => monitor?.ponerReconectar(si),
+  );
+  watch(
+    () => ajustes.eco,
+    (si) => monitor?.ponerEco(si),
   );
   watch(textoBuscar, (texto) => {
     // Se espera a que se termine de escribir: buscar en un millón de líneas lleva su tiempo
@@ -736,9 +766,20 @@ onBeforeUnmount(() => {
               @click="pestana = p.valor"
             >
               {{ p.texto }}
+              <span v-if="p.valor === 'comandos' && hayEnCurso" class="led on" title="Se está mandando algo solo"></span>
             </button>
           </div>
-          <ListaComandos v-if="pestana === 'comandos'" v-model="comandos" :conectado="conectado" @enviar="enviarComando" />
+          <ListaComandos
+            v-if="pestana === 'comandos'"
+            v-model="comandos"
+            v-model:secuencias="secuencias"
+            :conectado="conectado"
+            :en-curso="enCurso"
+            @enviar="enviarComando"
+            @correr="correrSecuencia"
+            @parar="parar"
+            @parar-todo="pararTodo"
+          />
           <ListaReglas v-else-if="pestana === 'reglas'" v-model="reglas" />
           <ListaPerfiles v-else v-model="perfiles" :ajustes="ajustes" @cargar="cargarPerfil" />
         </section>

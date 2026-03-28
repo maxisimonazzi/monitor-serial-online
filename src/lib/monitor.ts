@@ -1,4 +1,5 @@
-// El que une todo: el puerto, el registro, la consola, el gráfico, la búsqueda, las reglas y los LEDs.
+// El que une todo: el puerto, el registro, la consola, el gráfico, la búsqueda, las reglas, lo que se
+// manda solo (envío periódico y secuencias) y los LEDs.
 // Vue maneja los botones; lo que pasa muchas veces por segundo se hace acá, sin pasar por Vue.
 
 import { describirPuerto } from './adaptadores.ts';
@@ -13,6 +14,7 @@ import { Registro } from './registro.ts';
 import { Reglas, type Regla } from './reglas.ts';
 import { esperar, relojDelNavegador } from './reloj.ts';
 import { resetear, RESETS, type TipoReset } from './reset.ts';
+import { Corrida, Repeticion, type Entorno, type Secuencia, type Tarea } from './secuencias.ts';
 import { leerValores, Series } from './series.ts';
 import { VistaConsola, type Hora } from './vista-consola.ts';
 import { imagenDelGrafico, VistaGrafico } from './vista-grafico.ts';
@@ -26,6 +28,8 @@ export interface AvisosMonitor {
   error(texto: string): void;
   seguimiento(siguiendo: boolean): void;
   entradas(entradas: Entradas | null): void;
+  /** Lo que se está mandando solo: id del comando o de la secuencia, y cómo va. */
+  tareas(enCurso: Record<string, string>): void;
 }
 
 const ERRORES_DE_LINEA: Record<string, string> = {
@@ -84,6 +88,10 @@ export class Monitor {
   private relojEspera = 0;
   private buscandoPuerto = false;
 
+  /** Comandos que se repiten y secuencias que están corriendo, por id. */
+  private readonly tareas = new Map<string, Tarea>();
+  private eco = true;
+
   /** Reglas que se dispararon mientras se guardaba lo que llegó: se atienden al terminar. */
   private disparos: Regla[] = [];
   private respuestas = new Map<string, number[]>();
@@ -127,6 +135,11 @@ export class Monitor {
   }
 
   destruir(): void {
+    for (const t of this.tareas.values()) {
+      t.alTerminar = null;
+      t.parar();
+    }
+    this.tareas.clear();
     this.consola?.destruir();
     clearInterval(this.sondeo);
     clearInterval(this.relojGrafico);
@@ -148,6 +161,8 @@ export class Monitor {
 
   private ponerEstado(estado: Estado): void {
     this.estado = estado;
+    // Lo que se manda solo no sigue si se cierra el puerto (también al reabrirlo o si se va la placa)
+    if (estado !== 'conectado') this.pararTodo('se cerró el puerto');
     this.avisos.estado(estado);
   }
 
@@ -348,6 +363,7 @@ export class Monitor {
     this.encenderLed('rx');
     this.pedirDibujo();
     if (this.disparos.length) this.atenderDisparos();
+    if (this.tareas.size) for (const tarea of [...this.tareas.values()]) tarea.recibir(bytes);
   }
 
   private alErrorDeLinea(nombre: string): void {
@@ -408,6 +424,57 @@ export class Monitor {
       this.consola.pausarAlFinal();
     }
     this.pedirDibujo();
+  }
+
+  // ---------- Lo que se manda solo ----------
+
+  /** Si lo que mandan los comandos repetidos y las secuencias se muestra en la consola. */
+  ponerEco(si: boolean): void {
+    this.eco = si;
+  }
+
+  /** Manda un comando cada `cada` milisegundos, hasta que se pare o se cierre el puerto. */
+  repetir(comando: { id: string; nombre: string }, bytes: Uint8Array, cada: number): void {
+    this.empezarTarea(new Repeticion(comando, bytes, cada, this.entorno()));
+  }
+
+  /** Corre una secuencia: sus pasos en orden, las vueltas que tenga. */
+  correr(secuencia: Secuencia): void {
+    this.empezarTarea(new Corrida(secuencia, this.entorno()));
+  }
+
+  parar(id: string): void {
+    this.tareas.get(id)?.parar();
+  }
+
+  pararTodo(motivo?: string): void {
+    for (const t of [...this.tareas.values()]) t.parar(motivo);
+  }
+
+  /** Lo que está en curso y cómo va: id del comando o de la secuencia, y "paso 2 de 4 · esperando «OK»". */
+  get estadoTareas(): Record<string, string> {
+    const estado: Record<string, string> = {};
+    for (const [id, t] of this.tareas) estado[id] = t.detalle;
+    return estado;
+  }
+
+  private entorno(): Entorno {
+    return { reloj: relojDelNavegador(), enviar: (bytes) => this.enviar(bytes, this.eco) };
+  }
+
+  private empezarTarea(tarea: Tarea): void {
+    if (this.estado !== 'conectado' || this.tareas.has(tarea.id)) return;
+    this.tareas.set(tarea.id, tarea);
+    tarea.alTerminar = (final) => {
+      this.tareas.delete(tarea.id);
+      this.registro.agregarAviso(tarea.textoFinal(final), ahora(), final.como === 'fallo');
+      this.pedirDibujo();
+      this.avisos.tareas(this.estadoTareas);
+    };
+    this.registro.agregarAviso(tarea.inicio, ahora());
+    this.pedirDibujo();
+    this.avisos.tareas(this.estadoTareas);
+    tarea.empezar();
   }
 
   // ---------- Búsqueda ----------

@@ -6,6 +6,7 @@ import type { Fin, Formato } from './envio.ts';
 import type { Opciones, Senales } from './puerto.ts';
 import { COLORES_REGLA, type Regla } from './reglas.ts';
 import type { TipoReset } from './reset.ts';
+import { LIMITES_ENVIO, type Paso, type Secuencia } from './secuencias.ts';
 import type { Hora, Modo } from './vista-consola.ts';
 
 export type Vista = Modo | 'grafico';
@@ -36,6 +37,10 @@ export interface Comando {
   texto: string;
   fin: Fin;
   formato: Formato;
+  /** Solo en hex: la suma de control que va al final. */
+  suma: Suma;
+  /** Cada cuántos milisegundos se repite; 0 si se manda una vez. */
+  cada: number;
 }
 
 /** Un perfil: cómo se habla con una placa, para volver a eso con un clic. */
@@ -71,8 +76,24 @@ export const AJUSTES_INICIALES: Ajustes = {
 };
 
 export const COMANDOS_DE_EJEMPLO: Comando[] = [
-  { id: 'ejemplo-1', nombre: 'Prueba AT', texto: 'AT', fin: 'crlf', formato: 'texto' },
-  { id: 'ejemplo-2', nombre: 'Ayuda', texto: 'help', fin: 'lf', formato: 'texto' },
+  { id: 'ejemplo-1', nombre: 'Prueba AT', texto: 'AT', fin: 'crlf', formato: 'texto', suma: 'ninguna', cada: 0 },
+  { id: 'ejemplo-2', nombre: 'Ayuda', texto: 'help', fin: 'lf', formato: 'texto', suma: 'ninguna', cada: 0 },
+  { id: 'ejemplo-3', nombre: 'Leer 10 registros (Modbus)', texto: '01 03 00 00 00 0A', fin: 'nada', formato: 'hex', suma: 'crc16-modbus', cada: 0 },
+];
+
+export const SECUENCIAS_DE_EJEMPLO: Secuencia[] = [
+  {
+    id: 'secuencia-1',
+    nombre: 'Conectar al WiFi (ESP-AT)',
+    vueltas: 1,
+    pasos: [
+      { tipo: 'enviar', texto: 'AT', formato: 'texto', fin: 'crlf', suma: 'ninguna' },
+      { tipo: 'llega', patron: 'OK', limite: 1000 },
+      { tipo: 'enviar', texto: 'AT+CWJAP="mi-red","mi-clave"', formato: 'texto', fin: 'crlf', suma: 'ninguna' },
+      { tipo: 'llega', patron: 'WIFI GOT IP', limite: 15000 },
+      { tipo: 'llega', patron: 'OK', limite: 2000 },
+    ],
+  },
 ];
 
 export const REGLAS_DE_EJEMPLO: Regla[] = [
@@ -91,6 +112,8 @@ const uno = <T>(valor: unknown, validos: readonly T[], porDefecto: T): T =>
 
 const objeto = (x: unknown): Record<string, unknown> => (x && typeof x === 'object' ? (x as Record<string, unknown>) : {});
 const booleano = (x: unknown, porDefecto: boolean): boolean => (typeof x === 'boolean' ? x : porDefecto);
+const enteroEntre = (x: unknown, min: number, max: number, porDefecto: number): number =>
+  typeof x === 'number' && Number.isInteger(x) && x >= min && x <= max ? x : porDefecto;
 
 export function velocidadValida(n: unknown): n is number {
   return typeof n === 'number' && Number.isInteger(n) && n >= 50 && n <= 20_000_000;
@@ -143,6 +166,44 @@ export function revisarComandos(x: unknown): Comando[] {
       texto: c.texto.slice(0, 4096),
       fin: uno(c.fin, FINES_VALIDOS, 'lf'),
       formato: uno(c.formato, FORMATOS_VALIDOS, 'texto'),
+      suma: uno(c.suma, SUMAS_VALIDAS, 'ninguna'),
+      cada: enteroEntre(c.cada, LIMITES_ENVIO.cadaMinimo, LIMITES_ENVIO.ms, 0),
+    });
+  }
+  return conIds(lista);
+}
+
+function revisarPaso(x: unknown): Paso | null {
+  const p = objeto(x);
+  if (p.tipo === 'enviar' && typeof p.texto === 'string') {
+    return {
+      tipo: 'enviar',
+      texto: p.texto.slice(0, 4096),
+      formato: uno(p.formato, FORMATOS_VALIDOS, 'texto'),
+      fin: uno(p.fin, FINES_VALIDOS, 'lf'),
+      suma: uno(p.suma, SUMAS_VALIDAS, 'ninguna'),
+    };
+  }
+  if (p.tipo === 'esperar') return { tipo: 'esperar', ms: enteroEntre(p.ms, 1, LIMITES_ENVIO.ms, 1000) };
+  if (p.tipo === 'llega' && typeof p.patron === 'string') {
+    return { tipo: 'llega', patron: p.patron.slice(0, 500), limite: enteroEntre(p.limite, 0, LIMITES_ENVIO.ms, 2000) };
+  }
+  return null;
+}
+
+export function revisarSecuencias(x: unknown): Secuencia[] {
+  if (!Array.isArray(x)) return structuredClone(SECUENCIAS_DE_EJEMPLO);
+  const lista: Secuencia[] = [];
+  for (const s of x.map(objeto)) {
+    if (typeof s.nombre !== 'string' || !Array.isArray(s.pasos)) continue;
+    lista.push({
+      id: typeof s.id === 'string' ? s.id : '',
+      nombre: s.nombre.slice(0, 80),
+      pasos: s.pasos
+        .slice(0, LIMITES_ENVIO.pasos)
+        .map(revisarPaso)
+        .filter((p): p is Paso => p !== null),
+      vueltas: enteroEntre(s.vueltas, 0, LIMITES_ENVIO.vueltas, 1),
     });
   }
   return conIds(lista);

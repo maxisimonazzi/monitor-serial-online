@@ -1,7 +1,10 @@
 // Solo para desarrollo (npm run dev y abrir con ?simular): un puerto de mentira que se porta como un
 // ESP32 que controla un horno con un PID. Con ?simular=rapido manda unos 90 kB/s para probar la carga.
 // Ctrl+C lo pasa a un REPL como el de MicroPython (repite lo que se escribe) y Ctrl+D lo reinicia.
-// No entra en la compilación de producción.
+// También entiende algunos comandos AT (AT+CWJAP tarda en conectarse; AT+CIPSEND contesta con "> " y
+// espera los bytes), contesta como esclavo Modbus RTU con la dirección 1 (si el CRC está bien) y avisa
+// cuando le llega un break. No entra en la compilación de producción.
+import { bytesDeSuma, valorSuma } from '../lib/crc.ts';
 
 const cod = new TextEncoder();
 
@@ -13,25 +16,80 @@ export function instalar(modo: string): void {
   let temp = 24;
   let integ = 0;
   let prev = 0;
+  let pwm = 0;
   let ms = 0;
   let senales = { dtr: false, rts: false };
   let enchufado = true;
   let repl = false;
   let escape = 0;
+  /** Las respuestas que llegan más tarde (el WiFi tarda en conectarse): se cancelan si se reinicia. */
+  let demoradas: number[] = [];
+  /** Los bytes que faltan de un AT+CIPSEND. */
+  let cipsend = 0;
+  let cipsendTotal = 0;
   let inicioBreak = 0;
 
   const emitir = (s: string) => controlador?.enqueue(cod.encode(s));
+  /**
+   * Una trama Modbus RTU para la dirección 1: lee registros (función 03) con setpoint ×10, temperatura
+   * ×10, PWM y segundos desde que arrancó. Con el CRC mal se queda callado, como un esclavo de verdad.
+   * Devuelve false si no parece Modbus (y entonces se lee como texto).
+   */
+  const tramaModbus = (t: Uint8Array): boolean => {
+    if (t.length !== 8 || t[0] !== 1 || t[1] !== 3) return false;
+    if (valorSuma('crc16-modbus', t.subarray(0, 6)) !== (t[6] | (t[7] << 8))) return true;
+    const desde = (t[2] << 8) | t[3];
+    const cuantos = Math.min(125, (t[4] << 8) | t[5]);
+    const valores = [sp * 10, Math.round(temp * 10), pwm, Math.floor(ms / 1000)];
+    const datos = [1, 3, cuantos * 2];
+    for (let i = 0; i < cuantos; i++) {
+      const v = (valores[desde + i] ?? 0) & 0xffff;
+      datos.push(v >> 8, v & 0xff);
+    }
+    const respuesta = Uint8Array.from([...datos, ...bytesDeSuma('crc16-modbus', Uint8Array.from(datos))]);
+    window.setTimeout(() => controlador?.enqueue(respuesta), 15);
+    return true;
+  };
   const paso = () => {
     const err = sp - temp;
     integ = Math.max(-40, Math.min(120, integ + err * 0.35));
     const u = Math.max(0, Math.min(100, 2.4 * err + 0.35 * integ + 0.8 * (err - prev)));
     prev = err;
+    pwm = Math.round(u);
     temp += u * 0.06 - (temp - 25) * 0.035;
     ms += 500;
-    return `setpoint:${sp} temp:${temp.toFixed(2)} pwm:${Math.round(u)}\r\n`;
+    return `setpoint:${sp} temp:${temp.toFixed(2)} pwm:${pwm}\r\n`;
   };
+  const despues = (espera: number, texto: string) => demoradas.push(window.setTimeout(() => emitir(texto), espera));
+  const olvidarDemoradas = () => {
+    for (const d of demoradas) clearTimeout(d);
+    demoradas = [];
+    cipsend = 0;
+  };
+  /** Los comandos AT de un ESP con el firmware de Espressif. Devuelve false si no es uno de esos. */
+  const comandoAt = (l: string): boolean => {
+    if (l === 'AT') emitir('OK\r\n');
+    else if (l === 'AT+RST') {
+      emitir('OK\r\n');
+      olvidarDemoradas();
+      setTimeout(arrancar, 300);
+    } else if (/^AT\+CWJAP="[^"]*","[^"]*"$/.test(l)) {
+      if (l.endsWith(',""')) despues(800, '+CWJAP:1\r\n\r\nFAIL\r\n');
+      else {
+        despues(1200, 'WIFI CONNECTED\r\n');
+        despues(2500, 'WIFI GOT IP\r\n\r\nOK\r\n');
+      }
+    } else if (/^AT\+CIPSEND=\d+$/.test(l)) {
+      cipsend = cipsendTotal = Math.min(2048, Number(l.slice(11)));
+      emitir('\r\nOK\r\n> ');
+    } else if (l.startsWith('AT')) emitir('ERROR\r\n');
+    else return false;
+    return true;
+  };
+
   const arrancar = () => {
     clearInterval(reloj);
+    olvidarDemoradas();
     ms = 0;
     repl = false;
     emitir('ets Jun  8 2016 00:22:57\r\n\r\nrst:0x1 (POWERON_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)\r\n');
@@ -52,13 +110,27 @@ export function instalar(modo: string): void {
       if (!enchufado) throw new DOMException('Failed to open serial port.', 'NetworkError');
       puerto.readable = nuevaLectura();
       let pendiente = '';
+      let crAntes = false;
       puerto.writable = new WritableStream<Uint8Array>({
         write(pedazo) {
+          if (!repl && !cipsend && tramaModbus(pedazo)) return;
           for (const b of pedazo) {
             if (repl) {
               alRepl(b);
               continue;
             }
+            // El LF de un CR LF no es otra línea
+            if (b === 10 && crAntes) {
+              crAntes = false;
+              continue;
+            }
+            if (cipsend > 0) {
+              // Los bytes de un AT+CIPSEND van tal cual, sin buscar fin de línea
+              crAntes = false;
+              if (--cipsend === 0) despues(20, `\r\nRecv ${cipsendTotal} bytes\r\n\r\nSEND OK\r\n`);
+              continue;
+            }
+            crAntes = b === 13;
             if (b === 3) {
               // Ctrl+C: se corta el programa y queda el REPL
               clearInterval(reloj);
@@ -78,8 +150,9 @@ export function instalar(modo: string): void {
             if (m) {
               sp = Number(m[1]);
               emitir(`\x1b[0;32mI (${ms}) pid: setpoint = ${sp.toFixed(1)} °C\x1b[0m\r\n`);
-            } else if (l === 'AT') emitir('OK\r\n');
-            else if (l) emitir(`\x1b[0;31mE (${ms}) consola: no conozco "${l}"\x1b[0m\r\n`);
+            } else if (comandoAt(l)) {
+              // contestó como un ESP con firmware AT
+            } else if (l) emitir(`\x1b[0;31mE (${ms}) consola: no conozco "${l}"\x1b[0m\r\n`);
           }
         },
       });
@@ -87,6 +160,7 @@ export function instalar(modo: string): void {
     },
     async close() {
       clearInterval(reloj);
+      olvidarDemoradas();
       puerto.readable = null;
       puerto.writable = null;
     },
@@ -155,6 +229,7 @@ export function instalar(modo: string): void {
     desenchufar() {
       enchufado = false;
       clearInterval(reloj);
+      olvidarDemoradas();
       controlador?.error(new DOMException('The device has been lost.', 'NetworkError'));
       puerto.readable = null;
       puerto.writable = null;
