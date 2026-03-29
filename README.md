@@ -13,7 +13,7 @@
 
 Monitor y terminal serie que corre en el navegador. Se conecta por USB a una placa (Arduino, ESP32, Raspberry Pi Pico) o a cualquier adaptador USB-serie, muestra lo que llega y le manda texto, comandos o bytes sueltos. Usa la API Web Serial: no hay que instalar nada y los datos no salen de la computadora.
 
-Está pensado para trabajar con microcontroladores: sigue el ritmo a 921600 baudios sin trabarse, reacciona solo a lo que llega y se instala como app para usarlo sin internet.
+Está pensado para trabajar con microcontroladores: sigue el ritmo a 921600 baudios sin trabarse, manda comandos y secuencias por su cuenta y se instala como app para usarlo sin internet.
 
 ## Qué hace
 
@@ -21,9 +21,9 @@ Está pensado para trabajar con microcontroladores: sigue el ritmo a 921600 baud
 |---|---|
 | **Consola** | Muestra lo que llega en texto, en hex o como gráfico de los números, con la hora de cada línea. Respeta los colores ANSI y el retroceso de la terminal. Guarda hasta un millón de líneas sin trabarse. |
 | **Búsqueda** | Busca en todo lo recibido, no solo en lo que se ve, y puede dejar en la consola solo las líneas que coinciden. |
-| **Envío** | Texto, texto con escapes (`\r`, `\n`, `\xFF`) o bytes en hex, con fin de línea a elección e historial. En modo Teclas cada tecla sale en el momento, para un REPL o un menú. |
-| **Automatización** | Comandos guardados que salen con un clic, y reglas que pintan la línea, pausan la consola o le contestan a la placa cuando llega un texto o una expresión regular. |
-| **Puerto y placa** | DTR y RTS a mano, reset de Arduino y ESP32 de un clic, perfiles con la configuración de cada placa y reconexión sola cuando la placa se reinicia o se vuelve a enchufar. |
+| **Envío** | Texto, texto con escapes (`\r`, `\n`, `\xFF`) o bytes en hex, con fin de línea a elección e historial. En hex agrega la suma de control al final (CRC-16, CRC-8, suma o XOR). En modo Teclas cada tecla sale en el momento, para un REPL o un menú. |
+| **Automatización** | Comandos guardados que salen con un clic o se repiten cada tantos milisegundos, secuencias que mandan y esperan respuesta, y reglas que pintan la línea, pausan la consola o le contestan a la placa cuando llega un texto o una expresión regular. |
+| **Puerto y placa** | DTR, RTS y break a mano, reset de Arduino y ESP32 de un clic, perfiles con la configuración de cada placa y reconexión sola cuando la placa se reinicia o se vuelve a enchufar. |
 | **Archivos** | Exporta a `.txt` con la hora de cada línea, graba en un archivo mientras llega y baja el gráfico en CSV o PNG. |
 | **App** | Se instala desde el navegador y anda sin internet. |
 
