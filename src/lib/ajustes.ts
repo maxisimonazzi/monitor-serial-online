@@ -3,11 +3,13 @@
 
 import { SUMAS, type Suma } from './crc.ts';
 import type { Fin, Formato } from './envio.ts';
+import { LECTURAS } from './numeros.ts';
 import type { Opciones, Senales } from './puerto.ts';
 import { COLORES_REGLA, type Regla } from './reglas.ts';
 import type { TipoReset } from './reset.ts';
 import { LIMITES_ENVIO, type Paso, type Secuencia } from './secuencias.ts';
-import type { Hora, Modo } from './vista-consola.ts';
+import { LIMITES_TRAMAS, MODOS_TRAMAS, TRAMAS_INICIALES, type Tramas } from './tramas.ts';
+import type { Derecha, Hora, Modo } from './vista-consola.ts';
 
 export type Vista = Modo | 'grafico';
 /** Cómo se manda lo que se escribe abajo: un formato, o tecla por tecla. */
@@ -29,6 +31,8 @@ export interface Ajustes {
   reconectar: boolean;
   /** Cuánto dura el break, en milisegundos. */
   duracionBreak: number;
+  /** Cómo se cortan y se leen las tramas. */
+  tramas: Tramas;
 }
 
 export interface Comando {
@@ -54,6 +58,7 @@ export interface Perfil {
   envio: ModoEnvio;
   suma: Suma;
   eco: boolean;
+  tramas: Tramas;
 }
 
 export const VELOCIDADES = [300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 74880, 115200, 230400, 250000, 460800, 500000, 921600, 1000000, 2000000];
@@ -73,6 +78,7 @@ export const AJUSTES_INICIALES: Ajustes = {
   eco: true,
   reconectar: true,
   duracionBreak: 250,
+  tramas: TRAMAS_INICIALES,
 };
 
 export const COMANDOS_DE_EJEMPLO: Comando[] = [
@@ -105,6 +111,7 @@ const PREFIJO = 'monitor-serie:';
 const FINES_VALIDOS = ['nada', 'lf', 'cr', 'crlf'] as const;
 const FORMATOS_VALIDOS = ['texto', 'escapes', 'hex'] as const;
 const MODOS_ENVIO = ['texto', 'escapes', 'hex', 'teclas'] as const;
+const DERECHAS: Derecha[] = ['modbus', ...LECTURAS.map((l) => l.valor)];
 const SUMAS_VALIDAS = Object.keys(SUMAS) as Suma[];
 
 const uno = <T>(valor: unknown, validos: readonly T[], porDefecto: T): T =>
@@ -142,6 +149,19 @@ export function revisarAjustes(x: unknown): Ajustes {
     eco: booleano(a.eco, ini.eco),
     reconectar: booleano(a.reconectar, ini.reconectar),
     duracionBreak: uno(a.duracionBreak, DURACIONES_BREAK, ini.duracionBreak),
+    tramas: revisarTramas(a.tramas),
+  };
+}
+
+function revisarTramas(x: unknown): Tramas {
+  const t = objeto(x);
+  const ini = TRAMAS_INICIALES;
+  return {
+    modo: uno(t.modo, MODOS_TRAMAS.map((m) => m.valor), ini.modo),
+    silencio: enteroEntre(t.silencio, 0, LIMITES_TRAMAS.silencio, ini.silencio),
+    largo: enteroEntre(t.largo, 1, LIMITES_TRAMAS.largo, ini.largo),
+    leer: uno(t.leer, DERECHAS, ini.leer),
+    orden: uno(t.orden, ['le', 'be'] as const, ini.orden),
   };
 }
 
@@ -245,6 +265,7 @@ export function revisarPerfiles(x: unknown): Perfil[] {
       envio: a.envio,
       suma: a.suma,
       eco: a.eco,
+      tramas: a.tramas,
     });
   }
   return conIds(lista);
@@ -266,6 +287,7 @@ export function perfilDe(a: Ajustes, nombre: string, id = nuevoId()): Perfil {
     envio: a.envio,
     suma: a.suma,
     eco: a.eco,
+    tramas: { ...a.tramas },
   };
 }
 

@@ -1,5 +1,6 @@
 // El que une todo: el puerto, el registro, la consola, el gráfico, la búsqueda, las reglas, lo que se
-// manda solo (envío periódico y secuencias) y los LEDs.
+// manda solo (envío periódico y secuencias), cómo se cortan las tramas (y lo que se cuenta de Modbus y
+// de NMEA) y los LEDs.
 // Vue maneja los botones; lo que pasa muchas veces por segundo se hace acá, sin pasar por Vue.
 
 import { describirPuerto } from './adaptadores.ts';
@@ -9,6 +10,8 @@ import { prepararEnvio } from './envio.ts';
 import { bajarArchivo, csvDeSeries, textoParaExportar } from './exportar.ts';
 import { nombreArchivo } from './formato.ts';
 import { Grabador } from './grabador.ts';
+import { esTrama } from './modbus.ts';
+import { EstadoNmea } from './nmea.ts';
 import { ahora, hayWebSerial, Puerto, resumen, type Entradas, type Opciones, type Senales } from './puerto.ts';
 import { Registro } from './registro.ts';
 import { Reglas, type Regla } from './reglas.ts';
@@ -16,6 +19,7 @@ import { esperar, relojDelNavegador } from './reloj.ts';
 import { resetear, RESETS, type TipoReset } from './reset.ts';
 import { Corrida, Repeticion, type Entorno, type Secuencia, type Tarea } from './secuencias.ts';
 import { leerValores, Series } from './series.ts';
+import { corteDe, derechaDe, TRAMAS_INICIALES, type Tramas } from './tramas.ts';
 import { VistaConsola, type Hora } from './vista-consola.ts';
 import { imagenDelGrafico, VistaGrafico } from './vista-grafico.ts';
 
@@ -57,6 +61,10 @@ export class Monitor {
   readonly busqueda = new Busqueda(this.registro);
   readonly reglas = new Reglas();
   readonly grabador = new Grabador(this.registro);
+  /** Lo último que dijo el GPS (con NMEA). */
+  readonly nmea = new EstadoNmea();
+  /** Con Modbus: las tramas recibidas, las que llegaron mal y las respuestas de error. */
+  readonly modbus = { tramas: 0, malas: 0, excepciones: 0 };
   private readonly puerto: Puerto;
   private readonly avisos: AvisosMonitor;
   private estado: Estado;
@@ -97,6 +105,10 @@ export class Monitor {
   private respuestas = new Map<string, number[]>();
   private frenadas = new Map<string, number>();
 
+  private tramas: Tramas = TRAMAS_INICIALES;
+  /** Cortando por silencio: cierra la trama abierta cuando pasa el silencio sin que llegue nada. */
+  private relojSilencio = 0;
+
   constructor(avisos: AvisosMonitor) {
     this.avisos = avisos;
     this.estado = hayWebSerial() ? 'desconectado' : 'sin-soporte';
@@ -109,6 +121,14 @@ export class Monitor {
       const valores = leerValores(texto);
       if (valores) this.series.agregar(t, valores);
       for (const regla of this.reglas.disparadas(texto)) this.disparos.push(regla);
+      if (this.tramas.modo === 'nmea') this.nmea.agregar(texto);
+    };
+    this.registro.alCerrarRx = (k) => {
+      if (this.tramas.modo !== 'modbus') return;
+      const b = this.registro.bytesDe(k);
+      this.modbus.tramas++;
+      if (!esTrama(b)) this.modbus.malas++;
+      else if (b[1] & 0x80) this.modbus.excepciones++;
     };
     this.grabador.alFallar = (mensaje) => {
       this.registro.agregarAviso(mensaje, ahora(), true);
@@ -141,6 +161,7 @@ export class Monitor {
     }
     this.tareas.clear();
     this.consola?.destruir();
+    clearTimeout(this.relojSilencio);
     clearInterval(this.sondeo);
     clearInterval(this.relojGrafico);
     clearTimeout(this.apagarLeds);
@@ -362,9 +383,43 @@ export class Monitor {
     this.registro.agregarRx(bytes, t);
     this.encenderLed('rx');
     this.pedirDibujo();
+    this.esperarSilencio();
     if (this.disparos.length) this.atenderDisparos();
     if (this.tareas.size) for (const tarea of [...this.tareas.values()]) tarea.recibir(bytes);
   }
+
+  // ---------- Tramas ----------
+
+  /** Cómo se cortan y se leen las tramas. Las opciones del puerto dan el tiempo de cada byte. */
+  ponerTramas(tramas: Tramas, op: Opciones): void {
+    if (tramas.modo !== this.tramas.modo) {
+      this.nmea.limpiar();
+      Object.assign(this.modbus, { tramas: 0, malas: 0, excepciones: 0 });
+    }
+    this.tramas = tramas;
+    this.registro.ponerCorte(corteDe(tramas, op));
+    this.consola?.ponerColumna(derechaDe(tramas), tramas.orden);
+    this.consola?.ponerNmea(tramas.modo === 'nmea');
+    if (this.disparos.length) this.atenderDisparos();
+    this.esperarSilencio();
+    this.pedirDibujo();
+  }
+
+  private esperarSilencio(): void {
+    if (this.relojSilencio) return;
+    const falta = this.registro.faltaSilencio(ahora());
+    if (falta >= 0) this.relojSilencio = window.setTimeout(this.alPasarSilencio, falta + 1);
+  }
+
+  private alPasarSilencio = (): void => {
+    this.relojSilencio = 0;
+    if (this.registro.cerrarPorSilencio(ahora())) {
+      this.pedirDibujo();
+      if (this.disparos.length) this.atenderDisparos();
+    }
+    // Si mientras tanto llegó algo, se vuelve a esperar
+    this.esperarSilencio();
+  };
 
   private alErrorDeLinea(nombre: string): void {
     this.registro.contarError();
@@ -601,6 +656,8 @@ export class Monitor {
     this.grabador.alLimpiar();
     this.registro.limpiar();
     this.series.limpiar();
+    this.nmea.limpiar();
+    Object.assign(this.modbus, { tramas: 0, malas: 0, excepciones: 0 });
     this.consola?.pedirDibujo();
     this.redibujarGrafico();
   }

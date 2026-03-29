@@ -4,17 +4,26 @@
 // pantalla mide siempre lo mismo y se puede saber qué hay en cualquier altura sin medir nada.
 //
 // Encima de eso: los colores de la terminal, lo buscado resaltado, las líneas que pintan las reglas y,
-// si se filtra, solo las líneas con lo buscado (las demás ocupan cero filas en el índice).
+// si se filtra, solo las líneas con lo buscado (las demás ocupan cero filas en el índice). En hex, la
+// columna de la derecha muestra los bytes como texto, como números o, con Modbus, lo que dice cada trama.
 
 import { posiciones, type Busqueda } from './busqueda.ts';
 import { filaHex, horaDelta, horaReloj, posicionHex } from './formato.ts';
 import { IndiceFilas } from './indice-filas.ts';
-import { claseDeEstilo, type Visible } from './limpieza.ts';
+import { claseDeEstilo, PROTO_BIEN, PROTO_MAL, PROTO_TIPO, type Visible } from './limpieza.ts';
+import { decodificar, type Trama } from './modbus.ts';
+import { revisarSentencia } from './nmea.ts';
+import { anchoColumna, numeros, type LeerComo, type Orden } from './numeros.ts';
 import { AVISO, RX, TX, type Registro } from './registro.ts';
 import type { Reglas } from './reglas.ts';
 
 export type Modo = 'texto' | 'hex';
 export type Hora = 'no' | 'reloj' | 'delta';
+/** Lo que muestra la columna de la derecha en hex: los bytes leídos de una forma, o la trama Modbus. */
+export type Derecha = LeerComo | 'modbus';
+
+/** Letras que necesita la columna de la derecha para leer una trama Modbus al lado de 16 bytes. */
+const ANCHO_MODBUS = 56;
 
 /** Más alto que esto, el navegador no deja crecer una caja (Firefox corta cerca de 17 millones de píxeles). */
 const ALTO_MAXIMO = 8_000_000;
@@ -28,6 +37,8 @@ interface Fila {
   partes: HTMLSpanElement[];
   /** Lo último que se escribió en cada parte, para no tocar la página si no cambió. */
   valores: string[];
+  /** El título de la columna de la derecha (vacío casi siempre). */
+  titulo: string;
 }
 
 interface Segmento {
@@ -42,6 +53,10 @@ interface Linea {
   vista: Visible | null;
   marcas: number[] | null;
   color: number;
+  /** Con Modbus: lo que dice la trama, ya partido en los renglones de la columna de la derecha. */
+  derecha: string[] | null;
+  /** Clase de más para la fila (una trama con el CRC mal o una respuesta de error). */
+  extra: string;
 }
 
 export class VistaConsola {
@@ -60,6 +75,11 @@ export class VistaConsola {
   private anchoLetra = 8;
   private columnas = 80;
   private porFila = 16;
+  private derecha: Derecha = 'ascii';
+  private orden: Orden = 'le';
+  /** Letras de la columna de la derecha en hex. */
+  private anchoDerecha = 16;
+  private nmea = false;
   private readonly indiceTexto: IndiceFilas;
   private readonly indiceHex: IndiceFilas;
   private recortesVistos = -1;
@@ -132,6 +152,22 @@ export class VistaConsola {
     this.hora = hora;
     this.remedir(false);
     this.irALinea(arriba);
+  }
+
+  /** Qué muestra la columna de la derecha en hex y en qué orden van los bytes de los números. */
+  ponerColumna(derecha: Derecha, orden: Orden): void {
+    if (derecha === this.derecha && orden === this.orden) return;
+    this.derecha = derecha;
+    this.orden = orden;
+    this.caja.classList.toggle('derecha-modbus', derecha === 'modbus');
+    this.remedir(true);
+  }
+
+  /** Resalta las sentencias NMEA en la vista de texto: el tipo, y el checksum bien o mal. */
+  ponerNmea(si: boolean): void {
+    if (si === this.nmea) return;
+    this.nmea = si;
+    this.pedirDibujo();
   }
 
   /** Deja de seguir lo último: lo que llega se guarda igual. */
@@ -233,7 +269,11 @@ export class VistaConsola {
     // Lo que queda para el texto: el ancho sin barra de scroll, sin márgenes y sin las columnas de la izquierda
     const disponible = this.caja.clientWidth - 32 - (columnaHora + 2) * letra;
     const columnas = Math.max(8, Math.floor((disponible - 1) / letra));
-    const porFila = disponible / letra >= 9 + 48 + 3 + 16 ? 16 : 8;
+    // En hex: posición (9 letras), los bytes (3 por byte y 3 de márgenes) y lo de la derecha
+    const letras = disponible / letra;
+    const derecha = this.derecha === 'modbus' ? ANCHO_MODBUS : anchoColumna(this.derecha, 16);
+    const porFila = letras >= 9 + 51 + derecha ? 16 : 8;
+    this.anchoDerecha = Math.max(8, Math.floor(letras) - 9 - (porFila * 3 + 3));
     estilo.setProperty('--c-pos', `${9 * letra}px`);
     estilo.setProperty('--c-bytes', `${(porFila * 3 + 3) * letra}px`);
 
@@ -388,16 +428,35 @@ export class VistaConsola {
 
   private datosDe(k: number): Linea {
     const reg = this.registro;
-    const rx = reg.tipoDe(k) === RX;
+    const tipo = reg.tipoDe(k);
+    const rx = tipo === RX;
     const necesitaTexto = this.modo === 'texto' || !rx || this.reglas.hayColores;
-    const vista = necesitaTexto ? reg.visibleDe(k) : null;
+    let vista = necesitaTexto ? reg.visibleDe(k) : null;
+    if (vista && rx && this.nmea && this.modo === 'texto') vista = conNmea(vista);
     const color = rx && vista && this.reglas.hayColores ? this.reglas.colorDe(vista.texto) : 0;
     let marcas: number[] | null = null;
     if (this.modo === 'texto' && vista && this.busqueda.activa) {
       marcas = posiciones(vista.texto, this.busqueda.consulta);
       if (!marcas.length) marcas = null;
     }
-    return { k, vista, marcas, color };
+    let derecha: string[] | null = null;
+    let extra = '';
+    if (this.modo === 'hex' && this.derecha === 'modbus' && tipo <= TX) {
+      const trama = decodificar(reg.bytesDe(k), this.tramaAnterior(k));
+      derecha = envolver(trama.texto, this.anchoDerecha);
+      if (!trama.crcBien || !trama.clase) extra = ' mal';
+      else if (trama.clase === 'excepcion') extra = ' excepcion';
+    }
+    return { k, vista, marcas, color, derecha, extra };
+  }
+
+  /** La trama de antes (recibida o enviada): con ella, una respuesta sabe a qué pedido contesta. */
+  private tramaAnterior(k: number): Trama | null {
+    const reg = this.registro;
+    for (let j = k - 1; j >= 0 && j >= k - 3; j--) {
+      if (reg.tipoDe(j) <= TX) return decodificar(reg.bytesDe(j));
+    }
+    return null;
   }
 
   private pintar(fila: Fila, l: Linea, j: number): void {
@@ -406,7 +465,7 @@ export class VistaConsola {
     const tipo = reg.tipoDe(k);
     const hora = j === 0 && reg.empiezaRenglon(k) ? this.textoHora(k) : '';
     const dir = j === 0 ? (tipo === TX ? '→' : tipo >= AVISO ? '•' : '') : '';
-    let clase = CLASES[tipo];
+    let clase = CLASES[tipo] + l.extra;
     if (l.color) clase += ` r${l.color}`;
     if (k === this.actual) clase += ' ma';
 
@@ -428,7 +487,18 @@ export class VistaConsola {
     const { hex, ascii } = filaHex(bytes, this.porFila);
     const posicion =
       tipo === RX ? posicionHex(reg.rxDescartados + reg.inicio[k] + j * this.porFila) : j === 0 ? 'enviado' : '';
-    this.escribir(fila, clase, [hora, dir, '', posicion, hex, ascii]);
+    let derecha = ascii;
+    let completo = '';
+    if (l.derecha) {
+      // Lo que dice la trama sigue en las filas de abajo; si no entra, lo que falta va en la última
+      // (cortado con "…") y el texto entero se ve al pasar el mouse
+      const filas = Math.max(1, Math.ceil(reg.largo[k] / this.porFila));
+      derecha = j < filas - 1 ? (l.derecha[j] ?? '') : l.derecha.slice(j).join(' ');
+      if (j === filas - 1 && l.derecha.length > filas) completo = l.derecha.join(' ');
+    } else if (this.derecha !== 'ascii' && this.derecha !== 'modbus') {
+      derecha = numeros(bytes, this.derecha, this.orden);
+    }
+    this.escribir(fila, clase, [hora, dir, '', posicion, hex, derecha], null, completo);
   }
 
   private textoHora(k: number): string {
@@ -438,8 +508,13 @@ export class VistaConsola {
   }
 
   /** Escribe solo lo que cambió: tocar el texto de la página es lo que más cuesta. */
-  private escribir(fila: Fila, clase: string, valores: string[], segmentos: Segmento[] | null = null): void {
+  private escribir(fila: Fila, clase: string, valores: string[], segmentos: Segmento[] | null = null, titulo = ''): void {
     if (fila.el.className !== clase) fila.el.className = clase;
+    // El título de la columna de la derecha: lo que dice una trama Modbus que no entró
+    if (fila.titulo !== titulo) {
+      fila.titulo = titulo;
+      fila.partes[5].title = titulo;
+    }
     for (let i = 0; i < valores.length; i++) {
       if (i === 2 && segmentos) {
         this.escribirSegmentos(fila, valores[2], segmentos);
@@ -484,10 +559,42 @@ export class VistaConsola {
         return s;
       });
       this.capa.append(el);
-      this.filas.push({ el, partes, valores: ['', '', '', '', '', ''] });
+      this.filas.push({ el, partes, valores: ['', '', '', '', '', ''], titulo: '' });
     }
     while (this.filas.length > cuantas) this.filas.pop()!.el.remove();
   }
+}
+
+/** Le suma a una línea las marcas de NMEA: el tipo de sentencia, y el checksum bien o mal. */
+function conNmea(v: Visible): Visible {
+  const s = revisarSentencia(v.texto);
+  if (!s) return v;
+  const tramos = [0, s.finDireccion, PROTO_TIPO];
+  if (s.estrella >= 0) tramos.push(s.estrella, v.texto.length, s.bien ? PROTO_BIEN : PROTO_MAL);
+  return { texto: v.texto, tramos: v.tramos ? [...tramos, ...v.tramos] : tramos };
+}
+
+/** Parte un texto en renglones de `ancho` letras, sin cortar palabras (salvo las que no entran solas). */
+export function envolver(texto: string, ancho: number): string[] {
+  const renglones: string[] = [];
+  let actual = '';
+  for (const palabra of texto.split(' ')) {
+    let p = palabra;
+    while (p.length > ancho) {
+      if (actual) renglones.push(actual);
+      actual = '';
+      renglones.push(p.slice(0, ancho));
+      p = p.slice(ancho);
+    }
+    if (!actual) actual = p;
+    else if (actual.length + 1 + p.length <= ancho) actual += ` ${p}`;
+    else {
+      renglones.push(actual);
+      actual = p;
+    }
+  }
+  if (actual || !renglones.length) renglones.push(actual);
+  return renglones;
 }
 
 /**

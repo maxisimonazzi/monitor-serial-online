@@ -26,10 +26,13 @@ import { prepararEnvio } from '../lib/envio.ts';
 import { entero, tamano } from '../lib/formato.ts';
 import { puedeGrabar } from '../lib/grabador.ts';
 import { Monitor, type Estado } from '../lib/monitor.ts';
+import { textoGga, textoRmc } from '../lib/nmea.ts';
+import { LECTURAS, TAMANO, type Orden } from '../lib/numeros.ts';
 import { resumen, type Entradas } from '../lib/puerto.ts';
 import type { Regla } from '../lib/reglas.ts';
 import { RESETS } from '../lib/reset.ts';
 import type { Secuencia } from '../lib/secuencias.ts';
+import { LIMITES_TRAMAS, lecturasDe, MODOS_TRAMAS, silencioAutomatico } from '../lib/tramas.ts';
 import type { Hora } from '../lib/vista-consola.ts';
 import { estiloDeSerie } from '../lib/vista-grafico.ts';
 import BarraEnvio from './BarraEnvio.vue';
@@ -63,6 +66,12 @@ const ENTRADAS = [
   { clave: 'dcd', texto: 'DCD', titulo: 'Data Carrier Detect' },
   { clave: 'ri', texto: 'RI', titulo: 'Ring Indicator' },
 ] as const;
+const ORDENES: { valor: Orden; texto: string; titulo: string }[] = [
+  { valor: 'le', texto: 'LE', titulo: 'Little endian: primero el byte menos significativo (Arduino, ESP32, STM32)' },
+  { valor: 'be', texto: 'BE', titulo: 'Big endian: primero el byte más significativo (Modbus y los protocolos de red)' },
+];
+const AYUDA_SILENCIO =
+  'Cuando la línea queda callada este tiempo, la trama se corta. Vacío es automático: 3,5 caracteres a la velocidad del puerto, y no menos de 5 ms (20 ms con Modbus) porque por USB los bytes llegan de a tandas.';
 const PESTANAS = [
   { valor: 'comandos', texto: 'Comandos' },
   { valor: 'reglas', texto: 'Reglas' },
@@ -88,6 +97,8 @@ const series = ref<{ nombre: string; visible: boolean; ultimo: string; color: st
 const hayDatos = ref(false);
 const velocidadTexto = ref(String(ajustes.opciones.baudios));
 const velocidadMala = ref(false);
+const gps = reactive({ gga: null as ReturnType<typeof textoGga> | null, rmc: null as ReturnType<typeof textoRmc> | null, mal: 0 });
+const cuentaModbus = reactive({ tramas: 0, malas: 0, excepciones: 0 });
 
 const buscando = ref(false);
 const textoBuscar = ref('');
@@ -105,6 +116,7 @@ const campoBuscar = ref<HTMLInputElement | null>(null);
 let monitor: Monitor | null = null;
 let lineasAlPausar = 0;
 let versionSeries = -1;
+let versionGps = -1;
 let reloj = 0;
 let demoraBusqueda = 0;
 
@@ -113,6 +125,35 @@ const ocupado = computed(() => estado.value === 'abriendo' || estado.value === '
 const esperando = computed(() => estado.value === 'esperando');
 const hayEnCurso = computed(() => Object.keys(enCurso.value).length > 0);
 const vacio = computed(() => !hayDatos.value && !conectado.value && !esperando.value);
+/** Se corta en tramas binarias: la consola cuenta tramas en lugar de líneas. */
+const porTramas = computed(() => ['silencio', 'largo', 'modbus'].includes(ajustes.tramas.modo));
+const lecturas = computed(() => lecturasDe(ajustes.tramas.modo, LECTURAS));
+const multibyte = computed(() => {
+  const l = ajustes.tramas.leer;
+  return l !== 'modbus' && TAMANO[l] > 1;
+});
+const unDecimal = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 });
+const silencioAuto = computed(() => unDecimal.format(silencioAutomatico(ajustes.tramas.modo, ajustes.opciones)));
+
+/** Un número que se escribe en un campo: se aplica cuando es válido; vacío vale `vacio` (si se permite). */
+function campoNumero(leer: () => number, poner: (n: number) => void, min: number, max: number, vacio: number | null) {
+  const mostrar = (n: number) => (vacio !== null && n === vacio ? '' : String(n));
+  const texto = ref(mostrar(leer()));
+  const malo = ref(false);
+  watch(texto, (t) => {
+    const s = t.trim();
+    const n = s === '' && vacio !== null ? vacio : /^\d{1,6}$/.test(s) ? Number(s) : NaN;
+    malo.value = !(n === vacio || (n >= min && n <= max));
+    if (!malo.value && n !== leer()) poner(n);
+  });
+  // Si cambia de afuera (al cargar un perfil), el campo lo muestra
+  watch(leer, (n) => {
+    if (!malo.value && mostrar(n) !== texto.value.trim()) texto.value = mostrar(n);
+  });
+  return { texto, malo };
+}
+const silencio = campoNumero(() => ajustes.tramas.silencio, (n) => (ajustes.tramas.silencio = n), 1, LIMITES_TRAMAS.silencio, 0);
+const largo = campoNumero(() => ajustes.tramas.largo, (n) => (ajustes.tramas.largo = n), 1, LIMITES_TRAMAS.largo, null);
 
 const titulo = computed(() => {
   switch (estado.value) {
@@ -162,6 +203,17 @@ function actualizar(): void {
   if (hayEnCurso.value) enCurso.value = monitor.estadoTareas;
   // Con la consola en pausa, los valores de las series quedan como en el gráfico
   if (siguiendo.value && monitor.series.version !== versionSeries) leerSeries();
+  if (ajustes.tramas.modo === 'modbus') Object.assign(cuentaModbus, monitor.modbus);
+  if (ajustes.tramas.modo === 'nmea' && monitor.nmea.version !== versionGps) leerGps();
+}
+
+function leerGps(): void {
+  if (!monitor) return;
+  const n = monitor.nmea;
+  versionGps = n.version;
+  gps.gga = n.gga ? textoGga(n.gga) : null;
+  gps.rmc = n.rmc ? textoRmc(n.rmc) : null;
+  gps.mal = n.mal;
 }
 
 function leerSeries(): void {
@@ -238,6 +290,7 @@ function cargarPerfil(p: Perfil): void {
   ajustes.envio = p.envio;
   ajustes.suma = p.suma;
   ajustes.eco = p.eco;
+  Object.assign(ajustes.tramas, p.tramas);
   velocidadTexto.value = String(p.opciones.baudios);
   velocidadMala.value = false;
 }
@@ -392,6 +445,7 @@ onMounted(async () => {
   monitor.ponerEco(ajustes.eco);
   monitor.ponerHora(ajustes.hora);
   monitor.ponerVista(ajustes.vista);
+  monitor.ponerTramas({ ...ajustes.tramas }, { ...ajustes.opciones });
   reloj = window.setInterval(actualizar, 250);
   window.addEventListener('keydown', teclaGlobal);
 
@@ -410,6 +464,10 @@ onMounted(async () => {
   watch(
     () => JSON.stringify(ajustes.opciones),
     () => void monitor?.reabrir({ ...ajustes.opciones }, { ...ajustes.senales }),
+  );
+  watch(
+    () => JSON.stringify([ajustes.tramas, ajustes.opciones]),
+    () => monitor?.ponerTramas({ ...ajustes.tramas }, { ...ajustes.opciones }),
   );
   watch(
     () => [ajustes.senales.dtr, ajustes.senales.rts],
@@ -525,9 +583,20 @@ onBeforeUnmount(() => {
 
       <label class="control">
         Control de flujo
-        <select v-model="ajustes.opciones.flujo" :disabled="ocupado">
+        <select
+          v-model="ajustes.opciones.flujo"
+          :disabled="ocupado"
+          :title="ajustes.opciones.flujo === 'hardware' ? 'Por hardware: el adaptador maneja RTS y CTS' : 'Sin control de flujo'"
+        >
           <option value="none">Ninguno</option>
-          <option value="hardware">Por hardware (RTS/CTS)</option>
+          <option value="hardware">RTS/CTS</option>
+        </select>
+      </label>
+
+      <label class="control">
+        Tramas
+        <select v-model="ajustes.tramas.modo" :title="MODOS_TRAMAS.find((m) => m.valor === ajustes.tramas.modo)?.titulo">
+          <option v-for="m in MODOS_TRAMAS" :key="m.valor" :value="m.valor" :title="m.titulo">{{ m.texto }}</option>
         </select>
       </label>
 
@@ -592,6 +661,90 @@ onBeforeUnmount(() => {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
               Exportar .txt
             </button>
+          </div>
+
+          <div v-if="!vacio && ajustes.vista !== 'grafico' && ajustes.tramas.modo !== 'lineas'" class="barra-tramas">
+            <div v-if="ajustes.tramas.modo === 'nmea'" class="gps-caja">
+              <table class="gps">
+                <caption class="solo-lector">Lo último que dijo el GPS</caption>
+                <thead>
+                  <tr>
+                    <td></td>
+                    <th scope="col">Hora UTC</th>
+                    <th scope="col">Latitud</th>
+                    <th scope="col">Longitud</th>
+                    <th scope="col">Estado</th>
+                    <th scope="col">Satélites</th>
+                    <th scope="col">HDOP</th>
+                    <th scope="col">Altura</th>
+                    <th scope="col">Fecha</th>
+                    <th scope="col">Velocidad</th>
+                    <th scope="col">Rumbo</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row" title="La posición y qué tan buena es (Global Positioning System Fix Data)">GGA</th>
+                    <td>{{ gps.gga?.hora ?? '–' }}</td>
+                    <td>{{ gps.gga?.lat ?? '–' }}</td>
+                    <td>{{ gps.gga?.lon ?? '–' }}</td>
+                    <td>{{ gps.gga?.fix ?? '–' }}</td>
+                    <td>{{ gps.gga?.satelites ?? '–' }}</td>
+                    <td>{{ gps.gga?.hdop ?? '–' }}</td>
+                    <td>{{ gps.gga?.altura ?? '–' }}</td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row" title="Lo mínimo recomendado: posición, velocidad, rumbo y fecha (Recommended Minimum)">RMC</th>
+                    <td>{{ gps.rmc?.hora ?? '–' }}</td>
+                    <td>{{ gps.rmc?.lat ?? '–' }}</td>
+                    <td>{{ gps.rmc?.lon ?? '–' }}</td>
+                    <td>{{ gps.rmc?.fix ?? '–' }}</td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td>{{ gps.rmc?.fecha ?? '–' }}</td>
+                    <td>{{ gps.rmc?.velocidad ?? '–' }}</td>
+                    <td>{{ gps.rmc?.rumbo ?? '–' }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <template v-else>
+              <label v-if="ajustes.tramas.modo === 'largo'" class="dato">
+                Corta cada
+                <input v-model="largo.texto.value" class="numero" inputmode="numeric" autocomplete="off" size="4" :aria-invalid="largo.malo.value" title="De 1 a 4096 bytes" />
+                bytes
+              </label>
+              <template v-else>
+                <label class="dato" :title="AYUDA_SILENCIO">
+                  {{ ajustes.tramas.modo === 'modbus' ? 'Corta en cada trama, o con' : 'Corta con' }}
+                  <input
+                    v-model="silencio.texto.value"
+                    class="numero"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    size="4"
+                    :placeholder="silencioAuto"
+                    :aria-invalid="silencio.malo.value"
+                  />
+                  ms de silencio
+                </label>
+                <span v-if="!ajustes.tramas.silencio" class="nota" :title="AYUDA_SILENCIO">automático</span>
+              </template>
+              <span class="empuje"></span>
+              <template v-if="ajustes.vista === 'hex'">
+                <label class="dato">
+                  Leer como
+                  <select v-model="ajustes.tramas.leer" :title="lecturas.find((l) => l.valor === ajustes.tramas.leer)?.titulo">
+                    <option v-for="l in lecturas" :key="l.valor" :value="l.valor" :title="l.titulo">{{ l.texto }}</option>
+                  </select>
+                </label>
+                <Segmentos v-model="ajustes.tramas.orden" :opciones="ORDENES" etiqueta="Orden de los bytes" chicos :desactivado="!multibyte" />
+              </template>
+            </template>
           </div>
 
           <div v-if="buscando && !vacio" class="barra-buscar" role="search">
@@ -680,7 +833,18 @@ onBeforeUnmount(() => {
             <span>RX <b>{{ tamano(contadores.rx) }}</b></span>
             <span>TX <b>{{ tamano(contadores.tx) }}</b></span>
             <span>Errores <b>{{ entero(contadores.errores) }}</b></span>
-            <span><b>{{ entero(contadores.lineas) }}</b> líneas</span>
+            <span><b>{{ entero(contadores.lineas) }}</b> {{ porTramas ? 'tramas' : 'líneas' }}</span>
+            <template v-if="ajustes.tramas.modo === 'modbus'">
+              <span :class="{ mal: cuentaModbus.malas }" title="Tramas recibidas que no cierran: el CRC no da o les faltan bytes">
+                <b>{{ entero(cuentaModbus.malas) }}</b> con CRC mal
+              </span>
+              <span title="Respuestas en las que el esclavo dice que no pudo (función o dirección que no tiene, valor no válido…)">
+                <b>{{ entero(cuentaModbus.excepciones) }}</b> {{ cuentaModbus.excepciones === 1 ? 'excepción' : 'excepciones' }}
+              </span>
+            </template>
+            <span v-else-if="ajustes.tramas.modo === 'nmea'" :class="{ mal: gps.mal }" title="Sentencias en las que el checksum (lo que va después del *) no coincide">
+              <b>{{ entero(gps.mal) }}</b> con checksum mal
+            </span>
             <span v-if="contadores.descartadas" title="Para no llenar la memoria, se guardan las últimas líneas: las más viejas se descartaron">
               y {{ entero(contadores.descartadas) }} viejas descartadas
             </span>
@@ -689,7 +853,10 @@ onBeforeUnmount(() => {
             </span>
             <span class="sigue">
               <template v-if="siguiendo">Siguiendo lo último</template>
-              <span v-else class="pausada">En pausa · {{ entero(contadores.nuevas) }} {{ contadores.nuevas === 1 ? 'línea nueva' : 'líneas nuevas' }}</span>
+              <span v-else class="pausada">
+                En pausa · {{ entero(contadores.nuevas) }}
+                {{ porTramas ? (contadores.nuevas === 1 ? 'trama nueva' : 'tramas nuevas') : contadores.nuevas === 1 ? 'línea nueva' : 'líneas nuevas' }}
+              </span>
               <button v-if="siguiendo" class="boton boton-sec boton-mini" type="button" title="Deja quieta la consola; lo que llega se sigue guardando" @click="pausar">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5v14M15 5v14" /></svg>
                 Pausa

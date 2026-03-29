@@ -17,6 +17,11 @@ export const TENUE = 1 << 11;
 export const CURSIVA = 1 << 12;
 export const SUBRAYADO = 1 << 13;
 export const INVERSO = 1 << 14;
+// Marcas que no vienen de la terminal: las pone la vista para resaltar un protocolo (el tipo de una
+// sentencia NMEA y su checksum, bien o mal)
+export const PROTO_TIPO = 1 << 15;
+export const PROTO_BIEN = 1 << 16;
+export const PROTO_MAL = 1 << 17;
 const LETRA = 0x1f;
 const FONDO = 0x1f << 5;
 
@@ -267,6 +272,9 @@ export function claseDeEstilo(estilo: number): string {
   if (estilo & TENUE) partes.push('t');
   if (estilo & CURSIVA) partes.push('i');
   if (estilo & SUBRAYADO) partes.push('s');
+  if (estilo & PROTO_TIPO) partes.push('pt');
+  if (estilo & PROTO_BIEN) partes.push('pb');
+  if (estilo & PROTO_MAL) partes.push('pm');
   clase = partes.join(' ');
   clases.set(estilo, clase);
   return clase;

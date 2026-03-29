@@ -4,11 +4,13 @@
 // entrada en arreglos numéricos: cuándo llegó, de qué tipo es, dónde empieza y cuánto mide. Así un
 // millón de líneas ocupa unos 20 MB más los bytes, y el texto se arma solo para las que se ven.
 //
-// Las líneas se cortan en LF, en CR LF y también en un CR solo, que es como terminan algunas placas.
-// Una línea que pasa de 4096 bytes se parte en pedazos: si llegan datos binarios sin fin de línea,
-// la consola sigue liviana igual.
+// Lo recibido se corta en líneas, en LF, en CR LF y también en un CR solo, que es como terminan algunas
+// placas. Con datos binarios se corta en tramas: cuando la línea queda callada un rato (el silencio entre
+// paquetes), cada tantos bytes, o donde termina cada trama Modbus. Una línea que pasa de 4096 bytes se
+// parte en pedazos: si llega algo sin fin, la consola sigue liviana igual.
 
 import { textoVisible, visible, type Visible } from './limpieza.ts';
+import { esTrama, MAX_TRAMA, partirTramas } from './modbus.ts';
 
 export const RX = 0;
 export const TX = 1;
@@ -30,6 +32,21 @@ export interface Limites {
 }
 
 export const LIMITES: Limites = { bytes: 32 * 1024 * 1024, lineas: 1_000_000 };
+
+export type TipoCorte = 'linea' | 'silencio' | 'largo' | 'modbus';
+
+/** Cómo se corta lo que llega. */
+export interface Corte {
+  tipo: TipoCorte;
+  /** Silencio que cierra una trama, en milisegundos (por silencio y Modbus). */
+  silencio: number;
+  /** Bytes de cada trama (por largo). */
+  largo: number;
+  /** Lo que tarda un byte en pasar por la línea, en milisegundos (a 9600 8N1, 1,04). */
+  msPorByte: number;
+}
+
+export const POR_LINEA: Corte = { tipo: 'linea', silencio: 0, largo: 16, msPorByte: 0 };
 
 class Tira {
   datos = new Uint8Array(1 << 16);
@@ -94,7 +111,12 @@ export class Registro {
   recortes = 0;
   /** Se llama con cada línea recibida completa (para el gráfico). */
   alCompletar: ((t: number, texto: string) => void) | null = null;
+  /** Se llama con cada línea recibida que se cierra, completa o cortada (para contar las tramas). */
+  alCerrarRx: ((k: number) => void) | null = null;
 
+  private corte: Corte = POR_LINEA;
+  /** Cuándo llegó el último pedazo, para medir el silencio. */
+  private ultimaLlegada = 0;
   private abierta = -1;
   private ultimaRx = -1;
   private crPendiente = false;
@@ -108,10 +130,18 @@ export class Registro {
 
   /** Lo que llegó de la placa. `t` es la hora de llegada en milisegundos. */
   agregarRx(pedazo: Uint8Array, t: number): void {
-    const largo = pedazo.length;
-    if (largo === 0) return;
-    this.bytesRx += largo;
+    if (pedazo.length === 0) return;
+    this.bytesRx += pedazo.length;
     const base = this.rx.agregar(pedazo);
+    if (this.corte.tipo === 'linea') this.agregarLineas(pedazo, t, base);
+    else this.agregarTramas(pedazo, t, base);
+    this.ultimaLlegada = t;
+    if (this.abierta >= 0) this.medir(this.abierta);
+    this.recortarSiHaceFalta();
+  }
+
+  private agregarLineas(pedazo: Uint8Array, t: number, base: number): void {
+    const largo = pedazo.length;
     let i = 0;
 
     // El CR LF puede llegar partido: el LF se suma a la línea que cerró el CR.
@@ -165,9 +195,76 @@ export class Registro {
       }
       this.cerrar(k);
     }
+  }
 
-    if (this.abierta >= 0) this.medir(this.abierta);
+  /** Con datos binarios: CR y LF son bytes como cualquiera y se corta por silencio, por largo o por trama. */
+  private agregarTramas(pedazo: Uint8Array, t: number, base: number): void {
+    const c = this.corte;
+    const n = pedazo.length;
+    if (this.abierta >= 0 && c.tipo !== 'largo') {
+      // Los bytes de este pedazo tardaron lo suyo en pasar por la línea: el silencio se mide hasta que
+      // empezó a llegar, no hasta que el adaptador lo entregó entero.
+      const empezo = t - n * c.msPorByte;
+      if (empezo - this.ultimaLlegada > c.silencio) this.cerrar(this.abierta);
+    }
+    let i = 0;
+    while (i < n) {
+      if (this.abierta < 0) {
+        this.abierta = this.nueva(RX | (this.rxCortada ? CONTINUA : 0), base + i, 0, t);
+        this.rxCortada = false;
+      }
+      const k = this.abierta;
+      if (c.tipo === 'modbus') {
+        // De a un byte: apenas se completa una trama con el CRC bien, se cierra sin esperar el silencio
+        this.largo[k]++;
+        i++;
+        if (this.largo[k] >= MAX_TRAMA || esTrama(this.bytesDe(k))) this.cerrar(k);
+        continue;
+      }
+      let toma = n - i;
+      let completa = false;
+      if (c.tipo === 'largo' && toma >= c.largo - this.largo[k]) {
+        toma = c.largo - this.largo[k];
+        completa = true;
+      }
+      const lugar = MAX_BYTES_LINEA - this.largo[k];
+      if (toma > lugar) {
+        this.largo[k] += lugar;
+        i += lugar;
+        this.cortar(k);
+        continue;
+      }
+      this.largo[k] += toma;
+      i += toma;
+      if (completa) this.cerrar(k);
+    }
+  }
+
+  /** Cambia cómo se corta lo que llega. Lo que estaba a medias se cierra como está. */
+  ponerCorte(c: Corte): void {
+    const largo = Math.max(1, Math.min(MAX_BYTES_LINEA, Math.round(c.largo) || 1));
+    const cambia = c.tipo !== this.corte.tipo || (c.tipo === 'largo' && largo !== this.corte.largo);
+    if (cambia && this.abierta >= 0) this.cerrar(this.abierta);
+    this.corte = { tipo: c.tipo, silencio: Math.max(0, c.silencio), largo, msPorByte: Math.max(0, c.msPorByte) };
+    if (cambia) {
+      this.crPendiente = false;
+      this.rxCortada = false;
+    }
+  }
+
+  /** Cortando por silencio: cuántos milisegundos faltan para cerrar la trama abierta (-1 si no hay que esperar). */
+  faltaSilencio(ahora: number): number {
+    const tipo = this.corte.tipo;
+    if (this.abierta < 0 || (tipo !== 'silencio' && tipo !== 'modbus')) return -1;
+    return Math.max(0, this.ultimaLlegada + this.corte.silencio - ahora);
+  }
+
+  /** Cierra la trama abierta si ya pasó el silencio. Devuelve true si cerró algo. */
+  cerrarPorSilencio(ahora: number): boolean {
+    if (this.faltaSilencio(ahora) !== 0) return false;
+    this.cerrar(this.abierta);
     this.recortarSiHaceFalta();
+    return true;
   }
 
   /** Lo que mandamos, para verlo en la consola. */
@@ -209,6 +306,7 @@ export class Registro {
     this.avisos.vaciar();
     this.abierta = -1;
     this.ultimaRx = -1;
+    this.ultimaLlegada = 0;
     this.crPendiente = false;
     this.rxCortada = false;
     this.bytesRx = 0;
@@ -275,8 +373,28 @@ export class Registro {
   private cerrar(k: number): void {
     this.abierta = -1;
     this.ultimaRx = k;
+    if (this.corte.tipo === 'modbus') {
+      const partes = partirTramas(this.bytesDe(k));
+      if (partes.length > 1) {
+        // Llegaron juntas varias tramas (o ruido y una trama): cada una va en su línea, con la misma hora
+        let inicio = this.inicio[k];
+        this.largo[k] = partes[0];
+        this.completar(k);
+        for (let p = 1; p < partes.length; p++) {
+          inicio += partes[p - 1];
+          this.completar(this.nueva(RX, inicio, partes[p], this.t[k]));
+        }
+        this.ultimaRx = this.n - 1;
+        return;
+      }
+    }
+    this.completar(k);
+  }
+
+  private completar(k: number): void {
     const texto = this.medir(k);
     if (this.alCompletar && (this.tipo[k] & (CORTADA | CONTINUA)) === 0) this.alCompletar(this.t[k], texto);
+    this.alCerrarRx?.(k);
   }
 
   private cortar(k: number): void {
@@ -284,11 +402,17 @@ export class Registro {
     this.abierta = -1;
     this.rxCortada = true;
     this.medir(k);
+    this.alCerrarRx?.(k);
   }
 
-  /** Un envío o un aviso en medio de una línea recibida la corta, para que todo quede en orden. */
+  /**
+   * Un envío o un aviso en medio de una línea recibida la corta, para que todo quede en orden. Una trama
+   * binaria se cierra: lo que llegue después es otra trama.
+   */
   private interrumpir(): void {
-    if (this.abierta >= 0) this.cortar(this.abierta);
+    if (this.abierta < 0) return;
+    if (this.corte.tipo === 'linea') this.cortar(this.abierta);
+    else this.cerrar(this.abierta);
   }
 
   private medir(k: number): string {

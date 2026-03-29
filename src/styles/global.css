@@ -196,12 +196,13 @@ button, input, select { font: inherit; color: inherit; }
 }
 
 /* ---------- Consola ---------- */
-.columna-consola { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 14px; min-height: 0; }
-.consola { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.columna-consola { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 14px; min-height: 0; }
+.consola { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr) auto; }
 .consola > .barra-consola { grid-row: 1; }
-.consola > .barra-buscar { grid-row: 2; }
-.consola > .salida, .consola > .grafico, .consola > .vacio, .consola > .sin-coincidencias { grid-row: 3; grid-column: 1; }
-.consola > .pie-consola { grid-row: 4; }
+.consola > .barra-tramas { grid-row: 2; }
+.consola > .barra-buscar { grid-row: 3; }
+.consola > .salida, .consola > .grafico, .consola > .vacio, .consola > .sin-coincidencias { grid-row: 4; grid-column: 1; }
+.consola > .pie-consola { grid-row: 5; }
 .barra-consola {
   display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px;
   padding: 12px 14px 12px 22px;
@@ -213,6 +214,32 @@ button, input, select { font: inherit; color: inherit; }
 .grabar .punto, .grabando .punto { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--silk-3); }
 .grabar[aria-pressed='true'] { border-color: color-mix(in srgb, var(--error) 60%, transparent); }
 .grabar[aria-pressed='true'] .punto, .grabando .punto { background: var(--error); }
+
+/* Tramas: cómo se cortan y cómo se leen, o lo que dice el GPS */
+.barra-tramas {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; min-height: 52px; padding: 7px 14px 7px 22px;
+  border-bottom: 1px solid var(--silk-faint); background: var(--mask-2);
+}
+.dato { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: var(--silk-3); font-size: 0.95rem; white-space: nowrap; }
+.dato input, .dato select {
+  min-height: 36px; padding: 0 9px;
+  border: 1px solid color-mix(in srgb, var(--silk) 32%, transparent); border-radius: var(--r);
+  background: var(--mask); color: var(--silk); font: 500 0.95rem var(--font);
+}
+.dato input.numero { font-family: var(--mono); font-variation-settings: 'wdth' 92; text-align: right; }
+.dato input::placeholder { color: var(--silk-3); }
+.dato select { padding-right: 4px; font-weight: 600; cursor: pointer; }
+.dato select option { background: var(--mask-3); }
+.dato input:focus, .dato select:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 25%, transparent); }
+.dato input[aria-invalid='true'] { border-color: var(--error); }
+.barra-tramas .nota { color: var(--silk-3); font-size: 0.875rem; }
+/* En una pantalla angosta la tabla se corre de costado, sin ensanchar la página */
+.gps-caja { min-width: 0; max-width: 100%; overflow-x: auto; }
+.gps { border-collapse: collapse; font-size: 0.8125rem; white-space: nowrap; }
+.gps th, .gps td { padding: 1px 14px 1px 0; text-align: left; font-weight: 400; }
+.gps thead th { color: var(--silk-3); font-size: 0.75rem; }
+.gps tbody th { padding-right: 18px; color: var(--a7); font: 600 0.8125rem var(--mono); font-variation-settings: 'wdth' 92; }
+.gps td { color: var(--silk); font-family: var(--mono); font-variation-settings: 'wdth' 87.5; }
 
 /* Buscar: aparece abajo de la barra, como el buscador de un navegador */
 .barra-buscar {
@@ -285,6 +312,10 @@ button, input, select { font: inherit; color: inherit; }
 .x .s { text-decoration: underline; text-underline-offset: 3px; }
 /* Lo buscado */
 .x .m { border-radius: 2px; background: color-mix(in srgb, var(--gold) 40%, transparent); color: var(--silk); }
+/* NMEA: el tipo de sentencia, y el checksum bien (tenue) o mal */
+.x .pt { color: var(--a7); font-weight: 600; }
+.x .pb { color: var(--silk-3); }
+.x .pm { color: var(--error); font-weight: 600; }
 
 .modo-hex .f { grid-template-columns: var(--c-hora, 0) var(--c-dir, 2ch) var(--c-pos) var(--c-bytes) minmax(0, 1fr); }
 .modo-hex .f .x { display: none; }
@@ -295,6 +326,10 @@ button, input, select { font: inherit; color: inherit; }
 .modo-hex .f.tx .o, .modo-hex .f.tx .b, .modo-hex .f.tx .a { color: var(--cu-lit); }
 .modo-hex .f.aviso .x { display: block; grid-column: 3 / -1; text-overflow: ellipsis; }
 .modo-hex .f.aviso .o, .modo-hex .f.aviso .b, .modo-hex .f.aviso .a { display: none; }
+.modo-hex .f .a { text-overflow: ellipsis; }
+/* Con Modbus, la derecha dice qué es cada trama: más clara que el ASCII, y en rojo si está mal */
+.derecha-modbus .f .a { color: var(--regla, var(--silk-2)); }
+.modo-hex .f.mal .a, .modo-hex .f.excepcion .a { color: var(--error); }
 
 /* Gráfico */
 .grafico { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; min-height: 0; padding: 12px 16px; }
@@ -323,6 +358,7 @@ button, input, select { font: inherit; color: inherit; }
   color: var(--silk-3); font: 500 0.75rem/1 var(--mono); font-variation-settings: 'wdth' 92; letter-spacing: .03em;
 }
 .pie-consola b { color: var(--silk-2); font-weight: 500; }
+.pie-consola .mal, .pie-consola .mal b { color: var(--error); }
 .pie-consola .sigue { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
 .pie-consola .sigue .boton { margin-left: 6px; letter-spacing: 0; }
 .pie-consola .pausada { color: var(--silk); }
@@ -511,6 +547,7 @@ button, input, select { font: inherit; color: inherit; }
 @media (max-width: 1400px) {
   .trabajo { grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; }
   .bajada { display: none; }
+  .puerto { column-gap: 12px; }
 }
 /* Por debajo de una notebook: la página scrollea y los paneles van abajo de la consola */
 @media (max-width: 1080px) {
