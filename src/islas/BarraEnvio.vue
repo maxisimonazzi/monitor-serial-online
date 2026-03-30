@@ -1,26 +1,31 @@
 <script setup lang="ts">
 // La barra de abajo: lo que se le manda a la placa. Texto, texto con escapes, bytes en hex (con su suma
-// de control, si se elige una), o tecla por tecla (para el REPL de MicroPython y los menús que esperan
-// una tecla).
+// de control, si se elige una), tecla por tecla (para el REPL de MicroPython y los menús que esperan
+// una tecla) o, cortando en tramas Modbus, un pedido armado con sus campos.
 import { computed, onMounted, ref, watch } from 'vue';
 import { guardar, leer, revisarHistorial, type ModoEnvio } from '../lib/ajustes.ts';
 import { bytesDeSuma, SUMAS, type Suma } from '../lib/crc.ts';
 import { FINES, FORMATOS, Historial, leerHex, prepararEnvio, textoHex, type Fin } from '../lib/envio.ts';
+import { armarPedido, type Pedido } from '../lib/modbus.ts';
 import { bytesDePegado, bytesDeTecla } from '../lib/teclas.ts';
+import CamposModbus from './CamposModbus.vue';
 import Interruptor from './Interruptor.vue';
 import Segmentos from './Segmentos.vue';
 
-const props = defineProps<{ conectado: boolean }>();
+const props = defineProps<{ conectado: boolean; hayModbus: boolean }>();
 const modo = defineModel<ModoEnvio>('modo', { required: true });
 const fin = defineModel<Fin>('fin', { required: true });
 const suma = defineModel<Suma>('suma', { required: true });
 const eco = defineModel<boolean>('eco', { required: true });
+const pedido = defineModel<Pedido>('pedido', { required: true });
 const emit = defineEmits<{ enviar: [bytes: Uint8Array, eco: boolean] }>();
 
-const MODOS: { valor: ModoEnvio; texto: string; titulo: string }[] = [
+const MODOS_BASE: { valor: ModoEnvio; texto: string; titulo: string }[] = [
   ...(Object.keys(FORMATOS) as (keyof typeof FORMATOS)[]).map((valor) => ({ valor, ...FORMATOS[valor] })),
   { valor: 'teclas', texto: 'Teclas', titulo: 'Cada tecla va en el momento, como en una terminal: para el REPL de MicroPython y los menús que esperan una tecla' },
 ];
+const MODO_MODBUS = { valor: 'modbus' as const, texto: 'Modbus', titulo: 'Arma un pedido Modbus RTU (03, 04, 06 o 16) con su CRC' };
+const MODOS = computed(() => (props.hayModbus ? [MODO_MODBUS, ...MODOS_BASE] : MODOS_BASE));
 const OPCIONES_FIN = (Object.keys(FINES) as Fin[]).map((valor) => ({ valor, texto: FINES[valor].texto }));
 const OPCIONES_SUMA = (Object.keys(SUMAS) as Suma[]).map((valor) => ({ valor, ...SUMAS[valor] }));
 
@@ -29,8 +34,12 @@ const campo = ref<HTMLInputElement | null>(null);
 let historial = new Historial();
 
 const teclas = computed(() => modo.value === 'teclas');
-/** Lo que está mal escrito (solo en hex puede pasar). */
+const modbus = computed(() => modo.value === 'modbus');
+/** El pedido Modbus armado, o qué le falta. */
+const armado = computed(() => armarPedido(pedido.value));
+/** Lo que está mal escrito (en hex o en el pedido Modbus). */
 const problema = computed(() => {
+  if (modbus.value) return 'error' in armado.value ? armado.value.error : '';
   if (modo.value !== 'hex' || !mensaje.value.trim()) return '';
   return prepararEnvio(mensaje.value, fin.value, 'hex').error ?? '';
 });
@@ -59,9 +68,13 @@ watch(teclas, (si) => {
 
 function enviarMensaje(): void {
   if (!props.conectado || teclas.value) return;
+  if (modbus.value) {
+    if ('bytes' in armado.value) emit('enviar', armado.value.bytes, eco.value);
+    return;
+  }
   const texto = mensaje.value;
   if (texto === '' && (fin.value === 'nada' || modo.value === 'hex')) return;
-  const envio = prepararEnvio(texto, fin.value, modo.value as Exclude<ModoEnvio, 'teclas'>, suma.value);
+  const envio = prepararEnvio(texto, fin.value, modo.value as Exclude<ModoEnvio, 'teclas' | 'modbus'>, suma.value);
   if (!envio.bytes) return;
   historial.agregar(texto);
   guardar('historial', historial.todos());
@@ -122,8 +135,16 @@ defineExpose({ enfocar: () => campo.value?.focus() });
       <select v-model="modo" aria-label="Cómo se manda" :title="MODOS.find((m) => m.valor === modo)?.titulo">
         <option v-for="m in MODOS" :key="m.valor" :value="m.valor">{{ m.texto }}</option>
       </select>
-      <label class="solo-lector" for="mensaje">Mensaje para enviar</label>
+      <CamposModbus v-if="modbus" v-model="pedido" :desactivado="!conectado">
+        <span v-if="problema" class="trama mal" role="alert">{{ problema }}</span>
+        <span v-else-if="'bytes' in armado" class="trama" :title="`La trama que se manda: ${textoHex(armado.bytes)}. Los dos últimos bytes son el CRC.`">
+          <span class="cuerpo">{{ textoHex(armado.bytes.subarray(0, -2)) }}</span>
+          <span class="crc">{{ textoHex(armado.bytes.subarray(-2)) }}</span>
+        </span>
+      </CamposModbus>
+      <label v-if="!modbus" class="solo-lector" for="mensaje">Mensaje para enviar</label>
       <input
+        v-if="!modbus"
         id="mensaje"
         ref="campo"
         v-model="mensaje"
@@ -139,7 +160,7 @@ defineExpose({ enfocar: () => campo.value?.focus() });
         @input="alEscribir"
         @paste="pegar"
       />
-      <span v-if="problema" id="problema-envio" class="problema" role="alert">{{ problema }}</span>
+      <span v-if="problema && !modbus" id="problema-envio" class="problema" role="alert">{{ problema }}</span>
       <span v-else-if="vistaSuma" class="extra" :title="`${SUMAS[suma].texto} de lo escrito: va al final`">{{ vistaSuma }}</span>
     </div>
     <template v-if="modo === 'hex'">
@@ -148,7 +169,7 @@ defineExpose({ enfocar: () => campo.value?.focus() });
         <option v-for="o in OPCIONES_SUMA" :key="o.valor" :value="o.valor">{{ o.texto }}</option>
       </select>
     </template>
-    <template v-else>
+    <template v-else-if="!modbus">
       <span class="rotulo">Fin</span>
       <Segmentos v-model="fin" :opciones="OPCIONES_FIN" :etiqueta="teclas ? 'Lo que manda Enter' : 'Fin de línea'" />
     </template>

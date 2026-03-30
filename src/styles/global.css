@@ -415,6 +415,38 @@ button, input, select { font: inherit; color: inherit; }
 .envio.teclas input { caret-color: var(--gold); }
 .envio.teclas input:focus { border-color: var(--gold); }
 
+/* El pedido Modbus: sus campos en la misma caja que el mensaje, y la trama que sale a la derecha */
+.campos-modbus {
+  display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; min-height: 44px; padding: 6px 12px;
+  border: 1px solid color-mix(in srgb, var(--silk) 32%, transparent); border-radius: 0 var(--r) var(--r) 0;
+  background: var(--mask);
+}
+.campos-modbus label { display: inline-flex; align-items: center; gap: 7px; flex: none; color: var(--silk-3); font-size: 0.875rem; white-space: nowrap; }
+.envio .campos-modbus input {
+  flex: none; width: auto; min-width: 0; min-height: 30px; padding: 0 7px;
+  border: 1px solid var(--silk-line); border-radius: var(--r); background: var(--mask-2);
+  font-size: 0.875rem;
+}
+/* Escribiendo varios registros, el campo de los valores se lleva casi todo el lugar que sobra */
+.campos-modbus .valores { flex: 4 1 8em; min-width: 0; }
+.envio .campos-modbus .valores input { flex: 1; min-width: 4ch; }
+.campos-modbus select {
+  flex: none; min-height: 30px; padding: 0 4px 0 7px;
+  border: 1px solid var(--silk-line); border-radius: var(--r); background: var(--mask-2);
+  color: var(--silk); font: 600 0.875rem/1.2 var(--font); cursor: pointer;
+}
+.campos-modbus select option { background: var(--mask-3); }
+.campos-modbus select:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 25%, transparent); }
+/* Ocupa lo que queda del renglón; si no le quedan ni 10 letras, pasa abajo */
+.campos-modbus .trama {
+  display: flex; justify-content: flex-end; gap: 1ch; flex: 1 1 0; min-width: 10ch; white-space: nowrap;
+  font: 500 0.875rem var(--mono); font-variation-settings: 'wdth' 92;
+}
+/* Si no entra, se corta el medio de la trama y el CRC queda a la vista */
+.campos-modbus .trama .cuerpo { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--silk-2); }
+.campos-modbus .trama .crc { flex: none; color: var(--gold); }
+.campos-modbus .trama.mal { display: block; overflow: hidden; text-align: right; text-overflow: ellipsis; color: var(--error); font-family: var(--font); }
+
 /* ---------- Columna derecha ---------- */
 .lateral { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 22px; min-height: 0; }
 .panel-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 16px 10px 22px; }

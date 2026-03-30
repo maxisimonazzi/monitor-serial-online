@@ -470,6 +470,24 @@ onMounted(async () => {
     () => monitor?.ponerTramas({ ...ajustes.tramas }, { ...ajustes.opciones }),
   );
   watch(
+    () => ajustes.tramas.modo,
+    (modo) => {
+      versionGps = -1;
+      if (modo === 'modbus') {
+        // Modbus se mira en hex, con lo que dice cada trama a la derecha, y abajo se arman los pedidos
+        if (ajustes.vista === 'texto') ajustes.vista = 'hex';
+        ajustes.tramas.leer = 'modbus';
+        ajustes.envio = 'modbus';
+        return;
+      }
+      if (ajustes.tramas.leer === 'modbus') ajustes.tramas.leer = 'ascii';
+      // Lo que no es Modbus se manda en hex si es binario y como texto si son líneas (los $PMTK de un GPS)
+      if (ajustes.envio === 'modbus') ajustes.envio = modo === 'lineas' || modo === 'nmea' ? 'texto' : 'hex';
+      // NMEA es texto: el tipo y el checksum se resaltan en la vista de texto
+      if (modo === 'nmea' && ajustes.vista === 'hex') ajustes.vista = 'texto';
+    },
+  );
+  watch(
     () => [ajustes.senales.dtr, ajustes.senales.rts],
     () => void monitor?.senales({ ...ajustes.senales }),
   );
@@ -874,7 +892,9 @@ onBeforeUnmount(() => {
           v-model:fin="ajustes.fin"
           v-model:suma="ajustes.suma"
           v-model:eco="ajustes.eco"
+          v-model:pedido="ajustes.modbus"
           :conectado="conectado"
+          :hay-modbus="ajustes.tramas.modo === 'modbus'"
           @enviar="enviarBytes"
         />
       </div>

@@ -3,6 +3,7 @@
 
 import { SUMAS, type Suma } from './crc.ts';
 import type { Fin, Formato } from './envio.ts';
+import { PEDIDO_INICIAL, type FuncionPedido, type Pedido } from './modbus.ts';
 import { LECTURAS } from './numeros.ts';
 import type { Opciones, Senales } from './puerto.ts';
 import { COLORES_REGLA, type Regla } from './reglas.ts';
@@ -12,8 +13,8 @@ import { LIMITES_TRAMAS, MODOS_TRAMAS, TRAMAS_INICIALES, type Tramas } from './t
 import type { Derecha, Hora, Modo } from './vista-consola.ts';
 
 export type Vista = Modo | 'grafico';
-/** Cómo se manda lo que se escribe abajo: un formato, o tecla por tecla. */
-export type ModoEnvio = Formato | 'teclas';
+/** Cómo se manda lo que se escribe abajo: un formato, tecla por tecla, o un pedido Modbus armado. */
+export type ModoEnvio = Formato | 'teclas' | 'modbus';
 
 export interface Ajustes {
   opciones: Opciones;
@@ -33,6 +34,8 @@ export interface Ajustes {
   duracionBreak: number;
   /** Cómo se cortan y se leen las tramas. */
   tramas: Tramas;
+  /** El último pedido Modbus que se armó abajo. */
+  modbus: Pedido;
 }
 
 export interface Comando {
@@ -79,6 +82,7 @@ export const AJUSTES_INICIALES: Ajustes = {
   reconectar: true,
   duracionBreak: 250,
   tramas: TRAMAS_INICIALES,
+  modbus: PEDIDO_INICIAL,
 };
 
 export const COMANDOS_DE_EJEMPLO: Comando[] = [
@@ -110,7 +114,7 @@ export const REGLAS_DE_EJEMPLO: Regla[] = [
 const PREFIJO = 'monitor-serie:';
 const FINES_VALIDOS = ['nada', 'lf', 'cr', 'crlf'] as const;
 const FORMATOS_VALIDOS = ['texto', 'escapes', 'hex'] as const;
-const MODOS_ENVIO = ['texto', 'escapes', 'hex', 'teclas'] as const;
+const MODOS_ENVIO = ['texto', 'escapes', 'hex', 'teclas', 'modbus'] as const;
 const DERECHAS: Derecha[] = ['modbus', ...LECTURAS.map((l) => l.valor)];
 const SUMAS_VALIDAS = Object.keys(SUMAS) as Suma[];
 
@@ -150,6 +154,7 @@ export function revisarAjustes(x: unknown): Ajustes {
     reconectar: booleano(a.reconectar, ini.reconectar),
     duracionBreak: uno(a.duracionBreak, DURACIONES_BREAK, ini.duracionBreak),
     tramas: revisarTramas(a.tramas),
+    modbus: revisarPedido(a.modbus),
   };
 }
 
@@ -162,6 +167,19 @@ function revisarTramas(x: unknown): Tramas {
     largo: enteroEntre(t.largo, 1, LIMITES_TRAMAS.largo, ini.largo),
     leer: uno(t.leer, DERECHAS, ini.leer),
     orden: uno(t.orden, ['le', 'be'] as const, ini.orden),
+  };
+}
+
+function revisarPedido(x: unknown): Pedido {
+  const p = objeto(x);
+  const ini = PEDIDO_INICIAL;
+  const valores = Array.isArray(p.valores) ? p.valores.filter((v): v is number => Number.isInteger(v) && v >= 0 && v <= 0xffff).slice(0, 123) : [];
+  return {
+    esclavo: enteroEntre(p.esclavo, 0, 247, ini.esclavo),
+    funcion: uno(p.funcion, [3, 4, 6, 16] as FuncionPedido[], ini.funcion),
+    desde: enteroEntre(p.desde, 0, 0xffff, ini.desde),
+    cantidad: enteroEntre(p.cantidad, 1, 125, ini.cantidad),
+    valores: valores.length ? valores : [...ini.valores],
   };
 }
 
