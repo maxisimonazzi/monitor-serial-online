@@ -127,6 +127,8 @@ const hayEnCurso = computed(() => Object.keys(enCurso.value).length > 0);
 const vacio = computed(() => !hayDatos.value && !conectado.value && !esperando.value);
 /** Se corta en tramas binarias: la consola cuenta tramas en lugar de líneas. */
 const porTramas = computed(() => ['silencio', 'largo', 'modbus'].includes(ajustes.tramas.modo));
+/** Lo que se corta en líneas (con o sin el CR de terminal) no tiene nada para ajustar abajo de la barra. */
+const hayBarraTramas = computed(() => !['lineas', 'terminal'].includes(ajustes.tramas.modo));
 const lecturas = computed(() => lecturasDe(ajustes.tramas.modo, LECTURAS));
 const multibyte = computed(() => {
   const l = ajustes.tramas.leer;
@@ -482,9 +484,10 @@ onMounted(async () => {
       }
       if (ajustes.tramas.leer === 'modbus') ajustes.tramas.leer = 'ascii';
       // Lo que no es Modbus se manda en hex si es binario y como texto si son líneas (los $PMTK de un GPS)
-      if (ajustes.envio === 'modbus') ajustes.envio = modo === 'lineas' || modo === 'nmea' ? 'texto' : 'hex';
-      // NMEA es texto: el tipo y el checksum se resaltan en la vista de texto
-      if (modo === 'nmea' && ajustes.vista === 'hex') ajustes.vista = 'texto';
+      const texto = modo === 'lineas' || modo === 'terminal' || modo === 'nmea';
+      if (ajustes.envio === 'modbus') ajustes.envio = texto ? 'texto' : 'hex';
+      // NMEA y Terminal son texto: el tipo y el checksum, o los renglones, se ven en la vista de texto
+      if ((modo === 'nmea' || modo === 'terminal') && ajustes.vista === 'hex') ajustes.vista = 'texto';
     },
   );
   watch(
@@ -681,7 +684,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
-          <div v-if="!vacio && ajustes.vista !== 'grafico' && ajustes.tramas.modo !== 'lineas'" class="barra-tramas">
+          <div v-if="!vacio && ajustes.vista !== 'grafico' && hayBarraTramas" class="barra-tramas">
             <div v-if="ajustes.tramas.modo === 'nmea'" class="gps-caja">
               <table class="gps">
                 <caption class="solo-lector">Lo último que dijo el GPS</caption>

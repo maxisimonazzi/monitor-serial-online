@@ -1,8 +1,11 @@
 // Buscar en todo lo que llegó. Cada línea se revisa una vez, de a tandas cortas para no trabar la
 // página, y las que tienen lo buscado quedan marcadas. La consola usa esas marcas para saltar de una a
 // otra y, si se pide, para mostrar solo esas líneas.
+//
+// Con el CR que vuelve al principio, se busca en lo que se ve: en cada renglón, lo que quedó escrito; las
+// líneas que se pisaron no cuentan.
 
-import type { Registro } from './registro.ts';
+import { CR_SOLO, type Registro } from './registro.ts';
 
 export class Busqueda {
   /** Lo que se busca, en minúsculas. Vacío: no se busca nada. */
@@ -15,6 +18,8 @@ export class Busqueda {
   alDia = true;
 
   private readonly registro: Registro;
+  /** Se busca en los renglones de terminal (el CR solo vuelve al principio). */
+  private terminal = false;
   private revisadas = 0;
   private recortesVistos = -1;
   private cambioDesde = Number.POSITIVE_INFINITY;
@@ -36,6 +41,13 @@ export class Busqueda {
     return true;
   }
 
+  /** Con el CR que vuelve al principio se busca en lo que muestra cada renglón. */
+  ponerTerminal(si: boolean): void {
+    if (si === this.terminal) return;
+    this.terminal = si;
+    this.reiniciar();
+  }
+
   /** Revisa las líneas que faltan durante `ms` milisegundos como mucho. Devuelve true si quedó al día. */
   avanzar(ms: number): boolean {
     const reg = this.registro;
@@ -54,7 +66,9 @@ export class Busqueda {
     let k = this.revisadas;
     while (k < reg.n) {
       const antes = this.coincide[k];
-      const ahora = reg.textoDe(k).toLowerCase().includes(this.consulta) ? 1 : 0;
+      let ahora = 0;
+      if (!this.terminal) ahora = reg.textoDe(k).toLowerCase().includes(this.consulta) ? 1 : 0;
+      else if (!reg.pisada(k)) ahora = reg.renglonDe(k).texto.toLowerCase().includes(this.consulta) ? 1 : 0;
       if (antes !== ahora) {
         this.coincide[k] = ahora;
         this.total += ahora - antes;
@@ -63,9 +77,14 @@ export class Busqueda {
       k++;
       if ((k & 127) === 0 && performance.now() > limite) break;
     }
-    // La línea que sigue llegando puede cambiar: se vuelve a revisar la próxima vez
+    // La línea que sigue llegando puede cambiar: se vuelve a revisar la próxima vez. Con el CR que vuelve,
+    // también la última si terminó en un CR solo: la que llegue la va a pisar.
+    let desde = k;
     const abierta = reg.lineaAbierta;
-    this.revisadas = abierta >= 0 && abierta < k ? abierta : k;
+    if (abierta >= 0 && abierta < desde) desde = abierta;
+    const ultima = reg.n - 1;
+    if (this.terminal && ultima >= 0 && ultima < desde && reg.tipo[ultima] & CR_SOLO) desde = ultima;
+    this.revisadas = desde;
     this.alDia = k >= reg.n;
     return this.alDia;
   }

@@ -11,10 +11,15 @@ import type { Opciones } from './puerto.ts';
 import type { Corte } from './registro.ts';
 import type { Derecha } from './vista-consola.ts';
 
-export type ModoTramas = 'lineas' | 'silencio' | 'largo' | 'modbus' | 'nmea';
+export type ModoTramas = 'lineas' | 'terminal' | 'silencio' | 'largo' | 'modbus' | 'nmea';
 
 export const MODOS_TRAMAS: { valor: ModoTramas; texto: string; titulo: string }[] = [
   { valor: 'lineas', texto: 'Líneas', titulo: 'Texto: corta en cada fin de línea (LF, CR LF o CR)' },
+  {
+    valor: 'terminal',
+    texto: 'Terminal',
+    titulo: 'Texto como en una terminal: el CR solo vuelve al principio del renglón, así las barras de progreso y los valores que se reescriben quedan en una sola línea',
+  },
   { valor: 'silencio', texto: 'Por silencio', titulo: 'Datos binarios: corta cuando la línea queda callada un rato' },
   { valor: 'largo', texto: 'Largo fijo', titulo: 'Datos binarios: corta cada tantos bytes' },
   { valor: 'modbus', texto: 'Modbus RTU', titulo: 'Corta en cada trama, revisa el CRC y dice qué pide o contesta cada una' },
@@ -63,7 +68,7 @@ export function silencioDe(t: Tramas, op: Opciones): number {
   return t.silencio > 0 ? t.silencio : silencioAutomatico(t.modo, op);
 }
 
-/** Cómo tiene que cortar el registro. */
+/** Cómo tiene que cortar el registro (en Terminal se corta igual que en líneas: cambia cómo se muestra). */
 export function corteDe(t: Tramas, op: Opciones): Corte {
   const tipo = t.modo === 'silencio' || t.modo === 'largo' || t.modo === 'modbus' ? t.modo : 'linea';
   return { tipo, silencio: silencioDe(t, op), largo: t.largo, msPorByte: msPorByte(op) };

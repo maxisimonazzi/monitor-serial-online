@@ -8,8 +8,13 @@
 // placas. Con datos binarios se corta en tramas: cuando la línea queda callada un rato (el silencio entre
 // paquetes), cada tantos bytes, o donde termina cada trama Modbus. Una línea que pasa de 4096 bytes se
 // parte en pedazos: si llega algo sin fin, la consola sigue liviana igual.
+//
+// Un CR solo también puede ser lo que es en una terminal: volver al principio del renglón para escribir
+// encima (las barras de progreso, un valor que se actualiza en el lugar). Cada pedazo sigue siendo una
+// línea, pero se anota que pisa a la anterior: con eso la consola de texto los muestra como un solo
+// renglón que se reescribe (renglonDe), si se elige así.
 
-import { textoVisible, visible, type Visible } from './limpieza.ts';
+import { decodificar, Renglon, textoVisible, visible, type Visible } from './limpieza.ts';
 import { esTrama, MAX_TRAMA, partirTramas } from './modbus.ts';
 
 export const RX = 0;
@@ -22,6 +27,8 @@ export const TIPO = 3;
 export const CORTADA = 4;
 /** La línea sigue a una cortada: no empieza al principio de un renglón de la placa. */
 export const CONTINUA = 8;
+/** La línea terminó en un CR solo (sin LF): en una terminal, lo que sigue escribe encima. */
+export const CR_SOLO = 16;
 
 export const MAX_BYTES_LINEA = 4096;
 
@@ -99,6 +106,13 @@ export class Registro {
   tipo = new Uint8Array(4096);
   /** Caracteres del texto visible de cada línea. */
   ancho = new Uint32Array(4096);
+  /**
+   * Dónde empieza el renglón de cada línea: la misma línea, salvo que la anterior haya terminado en un CR
+   * solo (entonces esta la pisa y es parte del mismo renglón).
+   */
+  renglon = new Uint32Array(4096);
+  /** Caracteres del renglón hasta esta línea: lo que se ve si es la última del renglón. */
+  anchoRenglon = new Uint32Array(4096);
 
   bytesRx = 0;
   bytesTx = 0;
@@ -123,6 +137,10 @@ export class Registro {
   private rxCortada = false;
   private sucioDesde = 0;
   private readonly limites: Limites;
+  /** El último renglón armado hasta la línea `hasta`: así no se rearma con cada pedazo que llega. */
+  private ultimoRenglon: { hasta: number; estado: Renglon } | null = null;
+  /** Renglones viejos ya armados (no cambian): para no rearmarlos en cada cuadro. */
+  private renglonesVistos = new Map<number, Visible>();
 
   constructor(limites: Limites = LIMITES) {
     this.limites = limites;
@@ -144,11 +162,12 @@ export class Registro {
     const largo = pedazo.length;
     let i = 0;
 
-    // El CR LF puede llegar partido: el LF se suma a la línea que cerró el CR.
+    // El CR LF puede llegar partido: el LF se suma a la línea que cerró el CR (y ya no es un CR solo).
     if (this.crPendiente) {
       this.crPendiente = false;
       if (pedazo[0] === 0x0a && this.ultimaRx >= 0 && this.abierta < 0) {
         this.largo[this.ultimaRx] += 1;
+        this.tipo[this.ultimaRx] &= ~CR_SOLO;
         this.marcar(this.ultimaRx);
         i = 1;
       }
@@ -156,7 +175,13 @@ export class Registro {
 
     while (i < largo) {
       if (this.abierta < 0) {
-        this.abierta = this.nueva(RX | (this.rxCortada ? CONTINUA : 0), base + i, 0, t);
+        const k = this.nueva(RX | (this.rxCortada ? CONTINUA : 0), base + i, 0, t);
+        // Después de un CR solo, la línea escribe encima de la anterior: es el mismo renglón
+        if (k > 0 && (this.tipo[k - 1] & (TIPO | CR_SOLO)) === (RX | CR_SOLO)) {
+          this.renglon[k] = this.renglon[k - 1];
+          this.marcar(k - 1);
+        }
+        this.abierta = k;
         this.rxCortada = false;
       }
       const k = this.abierta;
@@ -184,10 +209,13 @@ export class Registro {
           const lf = pedazo[j + 1] === 0x0a ? 1 : 0;
           this.largo[k] += 1 + lf;
           i = j + 1 + lf;
+          if (!lf) this.tipo[k] |= CR_SOLO;
         } else {
+          // Si en el próximo pedazo llega el LF, deja de ser un CR solo
           this.largo[k] += 1;
           i = j + 1;
           this.crPendiente = true;
+          this.tipo[k] |= CR_SOLO;
         }
       } else {
         this.largo[k] += 1;
@@ -316,6 +344,8 @@ export class Registro {
     this.rxDescartados = 0;
     this.recortes++;
     this.sucioDesde = 0;
+    this.ultimoRenglon = null;
+    this.renglonesVistos.clear();
   }
 
   /** Desde qué línea cambió algo desde la última vez que se preguntó. */
@@ -339,6 +369,31 @@ export class Registro {
     return (this.tipo[k] & CORTADA) === 0 || k + 1 >= this.n || (this.tipo[k + 1] & TIPO) !== RX;
   }
 
+  /** La línea terminó en un CR solo y la siguiente escribió encima: en una terminal ya no se vería. */
+  pisada(k: number): boolean {
+    return k + 1 < this.n && this.renglon[k + 1] !== k + 1;
+  }
+
+  /**
+   * Lo que se ve del renglón hasta la línea `k`, como en una terminal: cada CR solo vuelve al principio y
+   * lo que sigue escribe encima. Si la línea no pisa a otra, es su texto de siempre.
+   */
+  renglonDe(k: number): Visible {
+    if (this.renglon[k] === k) return this.visibleDe(k);
+    // Los renglones de antes ya no cambian: se arman una vez
+    const ultimo = this.renglon[k] === this.renglon[this.n - 1];
+    if (!ultimo) {
+      const visto = this.renglonesVistos.get(k);
+      if (visto) return visto;
+    }
+    const v = this.estadoDe(k).visible();
+    if (!ultimo) {
+      if (this.renglonesVistos.size >= 256) this.renglonesVistos.delete(this.renglonesVistos.keys().next().value!);
+      this.renglonesVistos.set(k, v);
+    }
+    return v;
+  }
+
   bytesDe(k: number): Uint8Array {
     return this.tiraDe(k).ver(this.inicio[k], this.largo[k]);
   }
@@ -351,6 +406,34 @@ export class Registro {
   visibleDe(k: number): Visible {
     if ((this.tipo[k] & TIPO) !== RX) return { texto: this.textoDe(k), tramos: null };
     return visible(this.bytesDe(k));
+  }
+
+  /**
+   * El renglón que arman las líneas desde el principio del renglón hasta `k` (no hay que tocarlo: puede
+   * ser el que se guarda para seguir). Para el último renglón, lo ya cerrado queda guardado y con cada
+   * pedazo nuevo solo se escribe lo que falta.
+   */
+  private estadoDe(k: number): Renglon {
+    const a = this.renglon[k];
+    const ultimo = this.n > 0 && this.renglon[this.n - 1] === a;
+    const c = ultimo ? this.ultimoRenglon : null;
+    if (c && c.hasta === k) return c.estado;
+    let estado: Renglon;
+    let j = a;
+    if (c && c.hasta >= a && c.hasta < k) {
+      estado = c.estado.copia();
+      j = c.hasta + 1;
+    } else estado = new Renglon();
+    for (; j <= k; j++) {
+      // La línea abierta cambia con cada pedazo: se guarda lo de antes de ella
+      if (ultimo && j === k && k === this.abierta && j > a && c?.hasta !== k - 1) {
+        this.ultimoRenglon = { hasta: k - 1, estado: estado.copia() };
+      }
+      if (j > a) estado.volver();
+      estado.escribir(decodificar(this.bytesDe(j)));
+    }
+    if (ultimo && k !== this.abierta) this.ultimoRenglon = { hasta: k, estado };
+    return estado;
   }
 
   private tiraDe(k: number): Tira {
@@ -366,6 +449,8 @@ export class Registro {
     this.largo[k] = largo;
     this.tipo[k] = tipo;
     this.ancho[k] = 0;
+    this.renglon[k] = k;
+    this.anchoRenglon[k] = 0;
     this.marcar(k);
     return k;
   }
@@ -418,6 +503,7 @@ export class Registro {
   private medir(k: number): string {
     const texto = this.textoDe(k);
     this.ancho[k] = texto.length;
+    this.anchoRenglon[k] = this.renglon[k] === k ? texto.length : this.estadoDe(k).ancho;
     this.marcar(k);
     return texto;
   }
@@ -433,16 +519,22 @@ export class Registro {
     const largo = new Uint32Array(capacidad);
     const tipo = new Uint8Array(capacidad);
     const ancho = new Uint32Array(capacidad);
+    const renglon = new Uint32Array(capacidad);
+    const anchoRenglon = new Uint32Array(capacidad);
     t.set(this.t);
     inicio.set(this.inicio);
     largo.set(this.largo);
     tipo.set(this.tipo);
     ancho.set(this.ancho);
+    renglon.set(this.renglon);
+    anchoRenglon.set(this.anchoRenglon);
     this.t = t;
     this.inicio = inicio;
     this.largo = largo;
     this.tipo = tipo;
     this.ancho = ancho;
+    this.renglon = renglon;
+    this.anchoRenglon = anchoRenglon;
   }
 
   /** Si se pasó del límite, descarta la cuarta parte más vieja. */
@@ -473,12 +565,31 @@ export class Registro {
     this.largo.copyWithin(0, quitar, this.n);
     this.tipo.copyWithin(0, quitar, this.n);
     this.ancho.copyWithin(0, quitar, this.n);
+    this.renglon.copyWithin(0, quitar, this.n);
+    this.anchoRenglon.copyWithin(0, quitar, this.n);
     this.n -= quitar;
     if (this.abierta >= 0) this.abierta -= quitar;
     this.ultimaRx -= quitar;
     if (this.ultimaRx < 0) {
       this.ultimaRx = -1;
       this.crPendiente = false;
+    }
+    this.ultimoRenglon = null;
+    this.renglonesVistos.clear();
+    let partido = false;
+    for (let k = 0; k < this.n; k++) {
+      const r = this.renglon[k] - quitar;
+      if (r < 0) partido = true;
+      this.renglon[k] = Math.max(0, r);
+    }
+    // Si el primer renglón perdió su principio, ahora empieza en la primera línea que quedó
+    if (partido) {
+      const estado = new Renglon();
+      for (let k = 0; k < this.n && this.renglon[k] === 0; k++) {
+        if (k > 0) estado.volver();
+        estado.escribir(decodificar(this.bytesDe(k)));
+        this.anchoRenglon[k] = k === 0 ? this.ancho[0] : estado.ancho;
+      }
     }
     this.descartadas += quitar;
     this.recortes++;

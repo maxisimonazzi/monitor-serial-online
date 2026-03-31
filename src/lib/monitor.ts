@@ -398,6 +398,10 @@ export class Monitor {
     }
     this.tramas = tramas;
     this.registro.ponerCorte(corteDe(tramas, op));
+    const terminal = tramas.modo === 'terminal';
+    this.consola?.ponerTerminal(terminal);
+    this.busqueda.ponerTerminal(terminal);
+    this.grabador.terminal = terminal;
     this.consola?.ponerColumna(derechaDe(tramas), tramas.orden);
     this.consola?.ponerNmea(tramas.modo === 'nmea');
     if (this.disparos.length) this.atenderDisparos();
@@ -665,7 +669,7 @@ export class Monitor {
   // ---------- Archivos ----------
 
   exportar(hora: Hora): void {
-    bajarArchivo(nombreArchivo('monitor-serie', 'txt'), textoParaExportar(this.registro, hora));
+    bajarArchivo(nombreArchivo('monitor-serie', 'txt'), textoParaExportar(this.registro, hora, this.tramas.modo === 'terminal'));
   }
 
   /** Devuelve false si no hay números para exportar. */

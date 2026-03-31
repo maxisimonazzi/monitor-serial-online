@@ -11,6 +11,9 @@
 // sentencia con el checksum mal. Con ?simular=binario es un sensor que manda 4 veces por segundo una
 // trama de 16 bytes, como un struct de C: AA 55, un contador uint16, temperatura y humedad en float32,
 // la batería en mV (uint16), un byte de estado y un XOR de todo lo anterior; todo en little endian.
+// Con ?simular=terminal arranca con una barra de progreso y después muestra lo que mide en un renglón
+// que se reescribe con CR (como esptool, pip o un firmware que no quiere llenar la pantalla); cada
+// tanto ese renglón queda y abajo sale un aviso.
 // Lo que contestan sale de a pedazos, al ritmo de la velocidad elegida, como lo entrega un adaptador
 // USB. No entra en la compilación de producción.
 import { conSuma, valorSuma } from '../lib/crc.ts';
@@ -28,6 +31,7 @@ export function instalar(modo: string): void {
   const soloModbus = modo === 'modbus';
   const gps = modo === 'gps';
   const binario = modo === 'binario';
+  const terminal = modo === 'terminal';
   /** Lo que tarda un byte en la línea, según cómo se abrió el puerto. */
   let msPorByte = 10_000 / 115_200;
   let controlador: ReadableStreamDefaultController<Uint8Array> | null = null;
@@ -314,6 +318,26 @@ export function instalar(modo: string): void {
     }
     if (binario) {
       reloj = window.setInterval(tramaBinaria, 250);
+      return;
+    }
+    if (terminal) {
+      emitir('ets Jun  8 2016 00:22:57\r\n\r\nrst:0x1 (POWERON_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)\r\n');
+      let avance = 0;
+      let vueltas = 0;
+      reloj = window.setInterval(() => {
+        if (avance <= 100) {
+          // La barra vuelve al principio del renglón y lo escribe de nuevo, más llena
+          const lleno = Math.round(avance / 5);
+          emitir(`\rCargando la configuración [${'#'.repeat(lleno)}${'.'.repeat(20 - lleno)}] ${String(avance).padStart(3)} %`);
+          avance += 5;
+          if (avance > 100) emitir('\r\n\x1b[0;32mI (812) app: listo\x1b[0m\r\n');
+          return;
+        }
+        // Lo que mide, en un renglón que se reescribe; cada tanto queda y sale un aviso abajo
+        paso();
+        emitir(`\rtemp: ${temp.toFixed(2)} °C  pwm: ${String(pwm).padStart(3)} %`);
+        if (++vueltas % 12 === 0) emitir(`\r\n\x1b[0;32mI (${ms}) pid: ${Math.abs(temp - sp) < 1 ? 'en temperatura' : 'calentando'}\x1b[0m\r\n`);
+      }, 250);
       return;
     }
     emitir('ets Jun  8 2016 00:22:57\r\n\r\nrst:0x1 (POWERON_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)\r\n');

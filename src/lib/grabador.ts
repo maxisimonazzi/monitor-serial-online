@@ -5,7 +5,7 @@
 // abrir para seguir al final. Con archivos grandes eso cuesta más, así que se hace más espaciado.
 
 import { lineaParaExportar } from './exportar.ts';
-import { CORTADA, type Registro } from './registro.ts';
+import { CORTADA, CR_SOLO, type Registro } from './registro.ts';
 
 const codificador = new TextEncoder();
 
@@ -22,6 +22,8 @@ export class Grabador {
   guardadoEn = 0;
   /** Se llama si la grabación se corta sola (permiso quitado, disco lleno…). */
   alFallar: ((mensaje: string) => void) | null = null;
+  /** El CR solo vuelve al principio: cada renglón se graba como quedó escrito. */
+  terminal = false;
 
   private readonly registro: Registro;
   private archivo: FileSystemFileHandle | null = null;
@@ -104,11 +106,13 @@ export class Grabador {
       texto += `${this.mitad ? '\n' : ''}• (se perdieron ${-desde} líneas: llegaron más rápido de lo que se grababan)\n`;
       desde = 0;
     }
-    // Solo líneas terminadas: la que sigue llegando, y una cortada que todavía no tiene su continuación, esperan
+    // Solo líneas terminadas: la que sigue llegando, y una cortada que todavía no tiene su continuación, esperan.
+    // Con el CR que vuelve, también la que terminó en un CR solo: la próxima puede escribirle encima.
     let hasta = reg.lineaAbierta >= 0 ? reg.lineaAbierta : reg.n;
-    if (!todo && hasta > 0 && hasta === reg.n && reg.tipo[hasta - 1] & CORTADA) hasta--;
+    const espera = CORTADA | (this.terminal ? CR_SOLO : 0);
+    if (!todo && hasta > 0 && hasta === reg.n && reg.tipo[hasta - 1] & espera) hasta--;
     if (todo) hasta = reg.n;
-    for (let k = desde; k < hasta; k++) texto += lineaParaExportar(reg, k, 'reloj');
+    for (let k = desde; k < hasta; k++) texto += lineaParaExportar(reg, k, 'reloj', this.terminal);
     this.siguiente = reg.descartadas + Math.max(desde, hasta);
     if (texto) {
       this.pendiente += texto;

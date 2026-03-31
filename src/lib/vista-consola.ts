@@ -6,6 +6,9 @@
 // Encima de eso: los colores de la terminal, lo buscado resaltado, las líneas que pintan las reglas y,
 // si se filtra, solo las líneas con lo buscado (las demás ocupan cero filas en el índice). En hex, la
 // columna de la derecha muestra los bytes como texto, como números o, con Modbus, lo que dice cada trama.
+//
+// Con el CR que vuelve al principio, en texto las líneas que se pisaron también ocupan cero filas y la
+// última de cada renglón muestra lo que quedó escrito.
 
 import { posiciones, type Busqueda } from './busqueda.ts';
 import { filaHex, horaDelta, horaReloj, posicionHex } from './formato.ts';
@@ -80,6 +83,8 @@ export class VistaConsola {
   /** Letras de la columna de la derecha en hex. */
   private anchoDerecha = 16;
   private nmea = false;
+  /** El CR solo vuelve al principio del renglón (la consola de texto muestra renglones de terminal). */
+  private terminal = false;
   private readonly indiceTexto: IndiceFilas;
   private readonly indiceHex: IndiceFilas;
   private recortesVistos = -1;
@@ -113,7 +118,12 @@ export class VistaConsola {
 
     // Filtrando, las líneas sin lo buscado (o que todavía no se revisaron) ocupan cero filas
     const oculta = (k: number) => this.filtrando && this.busqueda.activa && !this.busqueda.coincide[k];
-    this.indiceTexto = new IndiceFilas((k) => (oculta(k) ? 0 : Math.max(1, Math.ceil(registro.ancho[k] / this.columnas))));
+    this.indiceTexto = new IndiceFilas((k) => {
+      if (oculta(k)) return 0;
+      // Con el CR que vuelve, lo pisado no se ve y la última línea del renglón muestra todo
+      if (!this.terminal) return Math.max(1, Math.ceil(registro.ancho[k] / this.columnas));
+      return registro.pisada(k) ? 0 : Math.max(1, Math.ceil(registro.anchoRenglon[k] / this.columnas));
+    });
     this.indiceHex = new IndiceFilas((k) =>
       oculta(k) ? 0 : registro.tipoDe(k) >= AVISO ? 1 : Math.max(1, Math.ceil(registro.largo[k] / this.porFila)),
     );
@@ -161,6 +171,16 @@ export class VistaConsola {
     this.orden = orden;
     this.caja.classList.toggle('derecha-modbus', derecha === 'modbus');
     this.remedir(true);
+  }
+
+  /** El CR solo vuelve al principio: en texto, lo que se reescribe queda en un solo renglón. */
+  ponerTerminal(si: boolean): void {
+    if (si === this.terminal) return;
+    const arriba = this.actual >= 0 ? this.actual : this.lineaArriba();
+    this.terminal = si;
+    this.indiceTexto.actualizar(0, this.registro.n);
+    if (!this.siguiendo) this.irALinea(arriba);
+    this.pedirDibujo();
   }
 
   /** Resalta las sentencias NMEA en la vista de texto: el tipo, y el checksum bien o mal. */
@@ -238,6 +258,10 @@ export class VistaConsola {
     this.mostrarLinea(k);
     this.pedirDibujo();
     return true;
+  }
+
+  private get terminalTexto(): boolean {
+    return this.terminal && this.modo === 'texto';
   }
 
   // ---------- Medidas y posición ----------
@@ -431,7 +455,8 @@ export class VistaConsola {
     const tipo = reg.tipoDe(k);
     const rx = tipo === RX;
     const necesitaTexto = this.modo === 'texto' || !rx || this.reglas.hayColores;
-    let vista = necesitaTexto ? reg.visibleDe(k) : null;
+    // Con el CR que vuelve, la última línea de un renglón muestra lo que quedó escrito en él
+    let vista = necesitaTexto ? (rx && this.terminalTexto ? reg.renglonDe(k) : reg.visibleDe(k)) : null;
     if (vista && rx && this.nmea && this.modo === 'texto') vista = conNmea(vista);
     const color = rx && vista && this.reglas.hayColores ? this.reglas.colorDe(vista.texto) : 0;
     let marcas: number[] | null = null;
@@ -463,11 +488,13 @@ export class VistaConsola {
     const reg = this.registro;
     const k = l.k;
     const tipo = reg.tipoDe(k);
-    const hora = j === 0 && reg.empiezaRenglon(k) ? this.textoHora(k) : '';
+    // Un renglón de terminal lleva la hora de su primera línea
+    const r = this.terminalTexto ? reg.renglon[k] : k;
+    const hora = j === 0 && reg.empiezaRenglon(r) ? this.textoHora(r) : '';
     const dir = j === 0 ? (tipo === TX ? '→' : tipo >= AVISO ? '•' : '') : '';
     let clase = CLASES[tipo] + l.extra;
     if (l.color) clase += ` r${l.color}`;
-    if (k === this.actual) clase += ' ma';
+    if (this.actual >= r && this.actual <= k) clase += ' ma';
 
     if (this.modo === 'texto') {
       const texto = l.vista!.texto;

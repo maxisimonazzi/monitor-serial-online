@@ -3,7 +3,8 @@
 // - Los colores de la terminal (ESC [ … m, los que mandan ESP-IDF o Zephyr) salen del texto y quedan
 //   aparte, como tramos con su estilo, para pintarlos con los colores de la paleta.
 // - El retroceso (BS) y lo que mueve el cursor dentro del renglón (ESC [ K, ESC [ D, ESC [ C, ESC [ G)
-//   se aplican como en una terminal: así se ve bien lo que se edita en el REPL de MicroPython.
+//   se aplican como en una terminal: así se ve bien lo que se edita en el REPL de MicroPython. Con
+//   Renglon se puede seguir escribiendo encima después de un CR solo (ver Registro.renglonDe).
 // - Las tabulaciones llevan a la próxima columna múltiplo de 8.
 // - Los demás caracteres de control se muestran con su símbolo (␀, ␇…), para que se note que llegaron.
 
@@ -41,7 +42,12 @@ export function largoDelFin(bytes: Uint8Array): number {
 
 /** El texto que se ve de una línea y sus tramos de color. */
 export function visible(bytes: Uint8Array): Visible {
-  return interpretar(decodificador.decode(bytes.subarray(0, bytes.length - largoDelFin(bytes))));
+  return interpretar(decodificar(bytes));
+}
+
+/** El texto de una línea tal como llegó, sin el fin de línea y sin interpretar nada. */
+export function decodificar(bytes: Uint8Array): string {
+  return decodificador.decode(bytes.subarray(0, bytes.length - largoDelFin(bytes)));
 }
 
 /** Solo el texto que se ve: sin el fin de línea, sin escapes y con los controles a la vista. */
@@ -87,97 +93,140 @@ function simbolo(c: number): string {
   return String.fromCharCode(c === 0x7f ? 0x2421 : 0x2400 + c);
 }
 
-/** Un renglón de terminal: un cursor que escribe encima, retrocede y borra hasta el final. */
 function emular(s: string): Visible {
-  const letras: string[] = [];
-  const estilos: number[] = [];
-  let cursor = 0;
-  let estilo = 0;
-  let hayEstilo = false;
+  const r = new Renglon();
+  r.escribir(s);
+  return r.visible();
+}
 
-  const rellenar = (hasta: number) => {
+/** Hasta dónde puede ir el cursor: un ESC [ 99999 C no tiene que armar un renglón enorme. */
+const COLUMNAS_MAXIMAS = 8192;
+
+/**
+ * Un renglón de terminal: un cursor que escribe encima, retrocede, borra hasta el final y, con
+ * `volver()`, vuelve al principio (lo que hace un CR solo). Se le puede seguir escribiendo de a
+ * pedazos: así se arma el renglón que reescriben las barras de progreso sin empezar de cero cada vez.
+ */
+export class Renglon {
+  private letras: string[] = [];
+  private estilos: number[] = [];
+  private cursor = 0;
+  private estilo = 0;
+  private hayEstilo = false;
+
+  /** Caracteres del renglón. */
+  get ancho(): number {
+    return this.letras.length;
+  }
+
+  /** Vuelve al principio del renglón: lo que siga escribe encima. */
+  volver(): void {
+    this.cursor = 0;
+  }
+
+  copia(): Renglon {
+    const r = new Renglon();
+    r.letras = this.letras.slice();
+    r.estilos = this.estilos.slice();
+    r.cursor = this.cursor;
+    r.estilo = this.estilo;
+    r.hayEstilo = this.hayEstilo;
+    return r;
+  }
+
+  private rellenar(hasta: number): void {
+    const letras = this.letras;
     while (letras.length < hasta) {
       letras.push(' ');
-      estilos.push(0);
+      this.estilos.push(0);
     }
-  };
-  const poner = (letra: string) => {
-    rellenar(cursor);
-    letras[cursor] = letra;
-    estilos[cursor] = estilo;
-    if (estilo) hayEstilo = true;
-    cursor++;
-  };
+  }
 
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    if (c === 0x1b) {
-      const siguiente = s.charCodeAt(i + 1);
-      if (siguiente === 0x5b) {
-        // CSI: ESC [ parámetros intermedios final
-        let j = i + 2;
-        while (j < s.length && s.charCodeAt(j) >= 0x30 && s.charCodeAt(j) <= 0x3f) j++;
-        const parametros = s.slice(i + 2, j);
-        while (j < s.length && s.charCodeAt(j) >= 0x20 && s.charCodeAt(j) <= 0x2f) j++;
-        if (j >= s.length) break; // cortada al final: no se muestra
-        const final = s[j];
-        const n = Number.parseInt(parametros, 10) || 0;
-        if (final === 'm') estilo = aplicarSgr(estilo, parametros);
-        else if (final === 'K') {
-          if (n === 0) {
-            letras.length = Math.min(letras.length, cursor);
-            estilos.length = letras.length;
-          } else if (n === 1) {
-            for (let k = 0; k <= cursor && k < letras.length; k++) {
-              letras[k] = ' ';
-              estilos[k] = 0;
+  private poner(letra: string): void {
+    if (this.cursor >= COLUMNAS_MAXIMAS) return;
+    this.rellenar(this.cursor);
+    this.letras[this.cursor] = letra;
+    this.estilos[this.cursor] = this.estilo;
+    if (this.estilo) this.hayEstilo = true;
+    this.cursor++;
+  }
+
+  escribir(s: string): void {
+    const letras = this.letras;
+    const estilos = this.estilos;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      if (c === 0x1b) {
+        const siguiente = s.charCodeAt(i + 1);
+        if (siguiente === 0x5b) {
+          // CSI: ESC [ parámetros intermedios final
+          let j = i + 2;
+          while (j < s.length && s.charCodeAt(j) >= 0x30 && s.charCodeAt(j) <= 0x3f) j++;
+          const parametros = s.slice(i + 2, j);
+          while (j < s.length && s.charCodeAt(j) >= 0x20 && s.charCodeAt(j) <= 0x2f) j++;
+          if (j >= s.length) break; // cortada al final: no se muestra
+          const final = s[j];
+          const n = Number.parseInt(parametros, 10) || 0;
+          if (final === 'm') this.estilo = aplicarSgr(this.estilo, parametros);
+          else if (final === 'K') {
+            if (n === 0) {
+              letras.length = Math.min(letras.length, this.cursor);
+              estilos.length = letras.length;
+            } else if (n === 1) {
+              for (let k = 0; k <= this.cursor && k < letras.length; k++) {
+                letras[k] = ' ';
+                estilos[k] = 0;
+              }
+            } else {
+              letras.length = 0;
+              estilos.length = 0;
             }
-          } else {
-            letras.length = 0;
-            estilos.length = 0;
-          }
-        } else if (final === 'D') cursor = Math.max(0, cursor - (n || 1));
-        else if (final === 'C') cursor += n || 1;
-        else if (final === 'G') cursor = Math.max(0, (n || 1) - 1);
-        i = j;
-      } else if (siguiente === 0x5d) {
-        // OSC (título de la ventana y parecidos): hasta BEL o ESC \
-        let j = i + 2;
-        while (j < s.length && s.charCodeAt(j) !== 0x07 && s.charCodeAt(j) !== 0x1b) j++;
-        if (s.charCodeAt(j) === 0x1b) j++;
-        i = j;
-      } else {
-        // Las de dos o tres bytes (ESC 7, ESC ( B…)
-        let j = i + 1;
-        while (j < s.length && s.charCodeAt(j) >= 0x20 && s.charCodeAt(j) <= 0x2f) j++;
-        i = j;
+          } else if (final === 'D') this.cursor = Math.max(0, this.cursor - (n || 1));
+          else if (final === 'C') this.cursor = Math.min(COLUMNAS_MAXIMAS, this.cursor + (n || 1));
+          else if (final === 'G') this.cursor = Math.min(COLUMNAS_MAXIMAS, Math.max(0, (n || 1) - 1));
+          i = j;
+        } else if (siguiente === 0x5d) {
+          // OSC (título de la ventana y parecidos): hasta BEL o ESC \
+          let j = i + 2;
+          while (j < s.length && s.charCodeAt(j) !== 0x07 && s.charCodeAt(j) !== 0x1b) j++;
+          if (s.charCodeAt(j) === 0x1b) j++;
+          i = j;
+        } else {
+          // Las de dos o tres bytes (ESC 7, ESC ( B…)
+          let j = i + 1;
+          while (j < s.length && s.charCodeAt(j) >= 0x20 && s.charCodeAt(j) <= 0x2f) j++;
+          i = j;
+        }
+        continue;
       }
-      continue;
+      if (c === 0x08) {
+        if (this.cursor > 0) this.cursor--;
+        continue;
+      }
+      if (c === 0x09) {
+        const destino = Math.min(COLUMNAS_MAXIMAS, this.cursor + 8 - (this.cursor % 8));
+        this.rellenar(destino);
+        this.cursor = destino;
+        continue;
+      }
+      this.poner(c < 0x20 || c === 0x7f ? simbolo(c) : s[i]);
     }
-    if (c === 0x08) {
-      if (cursor > 0) cursor--;
-      continue;
-    }
-    if (c === 0x09) {
-      const destino = cursor + 8 - (cursor % 8);
-      rellenar(destino);
-      cursor = destino;
-      continue;
-    }
-    poner(c < 0x20 || c === 0x7f ? simbolo(c) : s[i]);
   }
 
-  const texto = letras.join('');
-  if (!hayEstilo) return { texto, tramos: null };
-  const tramos: number[] = [];
-  let desde = 0;
-  for (let k = 1; k <= estilos.length; k++) {
-    if (k === estilos.length || estilos[k] !== estilos[desde]) {
-      if (estilos[desde]) tramos.push(desde, k, estilos[desde]);
-      desde = k;
+  visible(): Visible {
+    const texto = this.letras.join('');
+    if (!this.hayEstilo) return { texto, tramos: null };
+    const estilos = this.estilos;
+    const tramos: number[] = [];
+    let desde = 0;
+    for (let k = 1; k <= estilos.length; k++) {
+      if (k === estilos.length || estilos[k] !== estilos[desde]) {
+        if (estilos[desde]) tramos.push(desde, k, estilos[desde]);
+        desde = k;
+      }
     }
+    return { texto, tramos: tramos.length ? tramos : null };
   }
-  return { texto, tramos: tramos.length ? tramos : null };
 }
 
 /** Select Graphic Rendition: los parámetros de ESC [ … m. */
