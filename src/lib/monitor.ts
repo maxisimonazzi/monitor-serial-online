@@ -34,6 +34,8 @@ export interface AvisosMonitor {
   entradas(entradas: Entradas | null): void;
   /** Lo que se está mandando solo: id del comando o de la secuencia, y cómo va. */
   tareas(enCurso: Record<string, string>): void;
+  /** Se puso o se sacó un marcador. */
+  marcadores(): void;
 }
 
 const ERRORES_DE_LINEA: Record<string, string> = {
@@ -142,6 +144,7 @@ export class Monitor {
 
   montar(salida: HTMLElement, lienzo: HTMLCanvasElement, leds: { rx: HTMLElement; tx: HTMLElement }): void {
     this.consola = new VistaConsola(salida, this.registro, this.busqueda, this.reglas);
+    this.consola.alCambiarMarcadores = () => this.avisos.marcadores();
     this.consola.alCambiarSeguimiento = (siguiendo) => {
       this.pausadoEn = siguiendo ? 0 : ahora();
       this.avisos.seguimiento(siguiendo);
@@ -536,7 +539,7 @@ export class Monitor {
     tarea.empezar();
   }
 
-  // ---------- Búsqueda ----------
+  // ---------- Búsqueda y marcadores ----------
 
   buscar(texto: string, distinguir: boolean): void {
     this.consola?.ponerBusqueda(texto, distinguir);
@@ -555,6 +558,19 @@ export class Monitor {
     const b = this.busqueda;
     const linea = this.consola?.lineaActual ?? -1;
     return { total: b.total, actual: linea >= 0 && b.coincide[linea] ? b.numero(linea) : 0, alDia: b.alDia, error: b.error };
+  }
+
+  irAMarcador(paso: 1 | -1): boolean {
+    return this.consola?.irAMarcador(paso) ?? false;
+  }
+
+  quitarMarcadores(): void {
+    this.consola?.quitarMarcadores();
+  }
+
+  /** Cuántos marcadores hay y en cuál se está parado (0 si en ninguno). */
+  get estadoMarcadores(): { total: number; actual: number } {
+    return { total: this.consola?.marcadores ?? 0, actual: this.consola?.marcadorActual ?? 0 };
   }
 
   // ---------- Señales que llegan de la placa ----------
@@ -659,6 +675,7 @@ export class Monitor {
   limpiar(): void {
     this.grabador.alLimpiar();
     this.registro.limpiar();
+    this.consola?.quitarMarcadores();
     this.series.limpiar();
     this.nmea.limpiar();
     Object.assign(this.modbus, { tramas: 0, malas: 0, excepciones: 0 });

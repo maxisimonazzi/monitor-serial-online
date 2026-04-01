@@ -105,6 +105,7 @@ const textoBuscar = ref('');
 const distinguir = ref(false);
 const filtrar = ref(false);
 const busqueda = reactive({ total: 0, actual: 0, alDia: true, error: '' });
+const marcadores = reactive({ total: 0, actual: 0 });
 const grabacion = reactive({ activa: false, nombre: '', bytes: 0 });
 const sePuedeGrabar = ref(false);
 
@@ -200,6 +201,7 @@ function actualizar(): void {
   contadores.nuevas = siguiendo.value ? 0 : monitor.lineasTotales - lineasAlPausar;
   hayDatos.value = r.n > 0;
   if (buscando.value) Object.assign(busqueda, monitor.estadoBusqueda);
+  if (marcadores.total) Object.assign(marcadores, monitor.estadoMarcadores);
   const g = monitor.grabador;
   grabacion.activa = g.activo;
   grabacion.nombre = g.nombre;
@@ -356,7 +358,25 @@ function irA(paso: 1 | -1): void {
   clearTimeout(demoraBusqueda);
   monitor.buscar(textoBuscar.value, distinguir.value);
   monitor.irACoincidencia(paso);
+  leerPosicion();
+}
+
+/** Después de saltar: en qué coincidencia y en qué marcador quedó la consola. */
+function leerPosicion(): void {
+  if (!monitor) return;
   Object.assign(busqueda, monitor.estadoBusqueda);
+  Object.assign(marcadores, monitor.estadoMarcadores);
+}
+
+// ---------- Marcadores ----------
+
+function irAMarcador(paso: 1 | -1): void {
+  monitor?.irAMarcador(paso);
+  leerPosicion();
+}
+
+function quitarMarcadores(): void {
+  monitor?.quitarMarcadores();
 }
 
 function teclaBuscar(e: KeyboardEvent): void {
@@ -438,6 +458,9 @@ onMounted(async () => {
     },
     entradas: (e) => (entradas.value = e),
     tareas: (e) => (enCurso.value = e),
+    marcadores: () => {
+      if (monitor) Object.assign(marcadores, monitor.estadoMarcadores);
+    },
   });
   monitor.montar(salida.value!, lienzo.value!, { rx: ledRx.value!, tx: ledTx.value! });
   // Solo en desarrollo con ?simular: el monitor a mano desde la consola del navegador, para medir
@@ -882,6 +905,22 @@ onBeforeUnmount(() => {
             </span>
             <span v-if="contadores.descartadas" title="Para no llenar la memoria, se guardan las últimas líneas: las más viejas se descartaron">
               y {{ entero(contadores.descartadas) }} viejas descartadas
+            </span>
+            <span v-if="marcadores.total" class="marcadores">
+              <span class="pad" aria-hidden="true"></span>
+              <span>
+                <b>{{ marcadores.actual ? `${entero(marcadores.actual)} de ${entero(marcadores.total)}` : entero(marcadores.total) }}</b>
+                {{ marcadores.total === 1 ? 'marcador' : 'marcadores' }}
+              </span>
+              <button class="mini" type="button" title="Marcador anterior" aria-label="Marcador anterior" @click="irAMarcador(-1)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
+              </button>
+              <button class="mini" type="button" title="Marcador siguiente" aria-label="Marcador siguiente" @click="irAMarcador(1)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+              </button>
+              <button class="mini" type="button" title="Quitar los marcadores" aria-label="Quitar los marcadores" @click="quitarMarcadores">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+              </button>
             </span>
             <span v-if="grabacion.activa" class="grabando" :title="`Grabando en ${grabacion.nombre}`">
               <span class="punto" aria-hidden="true"></span>Grabando <b>{{ tamano(grabacion.bytes) }}</b>

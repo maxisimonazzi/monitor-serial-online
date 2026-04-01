@@ -271,6 +271,8 @@ button, input, select { font: inherit; color: inherit; }
 /* La salida: solo están en la página las filas que se ven (ver vista-consola.ts) */
 .salida {
   --fila: 22px;
+  /* Los márgenes de cada fila: la consola los lee para saber cuántas letras entran */
+  --f-izq: 14px; --f-der: 18px;
   position: relative; min-height: 0;
   overflow-x: hidden; overflow-y: auto; overflow-anchor: none;
   font: 400 0.875rem/var(--fila) var(--mono); font-variation-settings: 'wdth' 87.5;
@@ -281,8 +283,9 @@ button, input, select { font: inherit; color: inherit; }
 .salida-filas { position: absolute; top: 0; left: 0; right: 0; will-change: transform; }
 .salida-sonda { position: absolute; top: 0; left: 0; visibility: hidden; white-space: pre; pointer-events: none; }
 .f {
+  position: relative;
   display: grid; grid-template-columns: var(--c-hora, 0) var(--c-dir, 2ch) minmax(0, 1fr);
-  height: var(--fila); padding: 0 18px 0 14px;
+  height: var(--fila); padding: 0 var(--f-der) 0 var(--f-izq);
   white-space: pre; overflow: hidden;
   box-shadow: inset 3px 0 0 var(--regla, transparent);
 }
@@ -296,6 +299,13 @@ button, input, select { font: inherit; color: inherit; }
 .f.aviso { color: var(--silk-3); }
 .f.aviso.error, .f.aviso.error .d { color: var(--error); }
 .f.ma { background: color-mix(in srgb, var(--gold) 10%, transparent); }
+/* Marcadores: un pad dorado en el margen. Tocar la hora (o donde iría) pone o saca uno */
+.f:not(.vacia) > .h, .f:not(.vacia) > .d { cursor: pointer; }
+.f.mk::before, .f:not(.vacia):has(> .h:hover, > .d:hover)::before {
+  content: ""; position: absolute; top: calc(50% - 5px); left: max(4px, calc(var(--f-izq) / 2 - 3px));
+  width: 6px; height: 10px; border-radius: 1px; background: var(--gold);
+}
+.f:not(.mk):has(> .h:hover, > .d:hover)::before { background: color-mix(in srgb, var(--gold) 35%, transparent); }
 
 /* Lo que pinta una regla: la línea entera y una marca a la izquierda */
 .f.r2 { --regla: var(--a2); } .f.r3 { --regla: var(--a3); } .f.r4 { --regla: var(--a4); }
@@ -366,6 +376,8 @@ button, input, select { font: inherit; color: inherit; }
 .pie-consola .sigue { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
 .pie-consola .sigue .boton { margin-left: 6px; letter-spacing: 0; }
 .pie-consola .pausada { color: var(--silk); }
+.pie-consola .marcadores { display: inline-flex; align-items: center; gap: 2px; }
+.pie-consola .marcadores > span { margin-right: 6px; }
 .pie-consola .grabando { display: inline-flex; align-items: center; gap: 6px; color: var(--error); }
 .pie-consola .grabando b { color: var(--error); }
 

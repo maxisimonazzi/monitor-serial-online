@@ -8,7 +8,9 @@
 // columna de la derecha muestra los bytes como texto, como números o, con Modbus, lo que dice cada trama.
 //
 // Con el CR que vuelve al principio, en texto las líneas que se pisaron también ocupan cero filas y la
-// última de cada renglón muestra lo que quedó escrito.
+// última de cada renglón muestra lo que quedó escrito. Los marcadores se ponen tocando el margen de la
+// línea (la hora) o con la M, y se guardan contando las líneas descartadas, así no se corren cuando se
+// descarta lo viejo.
 
 import type { Busqueda } from './busqueda.ts';
 import { filaHex, horaDelta, horaReloj, posicionHex } from './formato.ts';
@@ -37,6 +39,8 @@ const CLASES = ['f', 'f tx', 'f aviso', 'f aviso error'];
 
 interface Fila {
   el: HTMLDivElement;
+  /** La línea que muestra (-1 si ninguna). */
+  k: number;
   partes: HTMLSpanElement[];
   /** Lo último que se escribió en cada parte, para no tocar la página si no cambió. */
   valores: string[];
@@ -85,6 +89,10 @@ export class VistaConsola {
   private nmea = false;
   /** El CR solo vuelve al principio del renglón (la consola de texto muestra renglones de terminal). */
   private terminal = false;
+  /** Hasta dónde llega el margen de una fila, en píxeles: tocarlo marca la línea. */
+  private margen = 0;
+  /** Las líneas marcadas, contando las descartadas (así no se corren), en orden. */
+  private marcas: number[] = [];
   private readonly indiceTexto: IndiceFilas;
   private readonly indiceHex: IndiceFilas;
   private recortesVistos = -1;
@@ -100,6 +108,8 @@ export class VistaConsola {
 
   /** Avisa cuando la consola deja de seguir lo último (o vuelve a seguirlo). */
   alCambiarSeguimiento: ((siguiendo: boolean) => void) | null = null;
+  /** Avisa cuando se pone o se saca un marcador. */
+  alCambiarMarcadores: (() => void) | null = null;
 
   constructor(caja: HTMLElement, registro: Registro, busqueda: Busqueda, reglas: Reglas) {
     this.caja = caja;
@@ -129,6 +139,8 @@ export class VistaConsola {
     );
 
     caja.addEventListener('scroll', this.alScroll, { passive: true });
+    this.capa.addEventListener('click', this.alTocar);
+    caja.addEventListener('keydown', this.alTeclear);
     document.addEventListener('selectionchange', this.alSeleccionar);
     this.observador = new ResizeObserver(() => this.remedir(true));
     this.observador.observe(caja);
@@ -138,6 +150,8 @@ export class VistaConsola {
 
   destruir(): void {
     this.caja.removeEventListener('scroll', this.alScroll);
+    this.capa.removeEventListener('click', this.alTocar);
+    this.caja.removeEventListener('keydown', this.alTeclear);
     document.removeEventListener('selectionchange', this.alSeleccionar);
     this.observador.disconnect();
     if (this.pedido) cancelAnimationFrame(this.pedido);
@@ -239,7 +253,7 @@ export class VistaConsola {
     this.pedirDibujo();
   }
 
-  /** La línea de la coincidencia elegida, o -1. */
+  /** La línea a la que se fue (una coincidencia o un marcador), o -1. */
   get lineaActual(): number {
     return this.actual;
   }
@@ -253,16 +267,123 @@ export class VistaConsola {
     if (desde < 0) desde = paso > 0 ? this.lineaArriba() - 1 : this.lineaAbajo() + 1;
     const k = paso > 0 ? b.siguiente(desde) : b.anterior(desde);
     if (k < 0) return false;
+    this.ir(k);
+    return true;
+  }
+
+
+  private ir(k: number): void {
     this.actual = k;
     this.cambiarSeguimiento(false);
     this.mostrarLinea(k);
     this.pedirDibujo();
+  }
+
+  // ---------- Marcadores ----------
+
+  get marcadores(): number {
+    return this.marcas.length;
+  }
+
+  /** Qué número de marcador es la línea a la que se fue (desde 1), o 0 si no es un marcador. */
+  get marcadorActual(): number {
+    if (this.actual < 0 || !this.marcas.length) return 0;
+    const { desde, hasta } = this.alcance(this.lineaVisible(this.actual));
+    const base = this.registro.descartadas;
+    const i = primeroDesde(this.marcas, desde + base);
+    return i < this.marcas.length && this.marcas[i] <= hasta + base ? i + 1 : 0;
+  }
+
+  /** Marca la línea, o la desmarca si ya estaba. */
+  alternarMarcador(k: number): void {
+    const { desde, hasta } = this.alcance(k);
+    const base = this.registro.descartadas;
+    const i = primeroDesde(this.marcas, desde + base);
+    let j = i;
+    while (j < this.marcas.length && this.marcas[j] <= hasta + base) j++;
+    if (j > i) this.marcas.splice(i, j - i);
+    else this.marcas.splice(i, 0, desde + base);
+    this.alCambiarMarcadores?.();
+    this.pedirDibujo();
+  }
+
+  quitarMarcadores(): void {
+    if (!this.marcas.length) return;
+    this.marcas = [];
+    this.alCambiarMarcadores?.();
+    this.pedirDibujo();
+  }
+
+  /** Va al próximo marcador (1) o al anterior (-1), dando la vuelta. Devuelve false si no hay ninguno. */
+  irAMarcador(paso: 1 | -1): boolean {
+    this.sincronizar();
+    const marcas = this.marcas;
+    if (!marcas.length) return false;
+    const base = this.registro.descartadas;
+    // Desde dónde: la línea a la que se fue o, si no, lo que está en pantalla
+    let desde: number;
+    if (this.actual >= 0) {
+      const a = this.alcance(this.lineaVisible(this.actual));
+      desde = paso > 0 ? a.hasta : a.desde;
+    } else desde = paso > 0 ? this.lineaArriba() - 1 : this.lineaAbajo() + 1;
+    let i: number;
+    if (paso > 0) {
+      i = primeroDesde(marcas, desde + base + 1);
+      if (i >= marcas.length) i = 0;
+    } else {
+      i = primeroDesde(marcas, desde + base) - 1;
+      if (i < 0) i = marcas.length - 1;
+    }
+    this.ir(marcas[i] - base);
     return true;
+  }
+
+  /** Las líneas que cubre la que se ve: con el CR que vuelve, el renglón entero. */
+  private alcance(k: number): { desde: number; hasta: number } {
+    return { desde: this.terminalTexto ? this.registro.renglon[k] : k, hasta: k };
+  }
+
+  /** Con el CR que vuelve, una línea pisada se ve en la última de su renglón. */
+  private lineaVisible(k: number): number {
+    const reg = this.registro;
+    if (!this.terminalTexto) return k;
+    while (k + 1 < reg.n && reg.renglon[k + 1] !== k + 1) k++;
+    return k;
   }
 
   private get terminalTexto(): boolean {
     return this.terminal && this.modo === 'texto';
   }
+
+  private marcada(desde: number, hasta: number): boolean {
+    if (!this.marcas.length) return false;
+    const base = this.registro.descartadas;
+    const i = primeroDesde(this.marcas, desde + base);
+    return i < this.marcas.length && this.marcas[i] <= hasta + base;
+  }
+
+  /** Tocar el margen de una fila (la hora, o donde iría) la marca o la desmarca. */
+  private alTocar = (e: MouseEvent): void => {
+    const el = (e.target as HTMLElement).closest('.f');
+    // El segundo clic de un doble clic (que elige una palabra) no la vuelve a desmarcar
+    if (!el || e.button !== 0 || e.detail > 1) return;
+    // Si se estaba seleccionando texto, no
+    const sel = document.getSelection();
+    if (sel && !sel.isCollapsed) return;
+    const fila = this.filas.find((f) => f.el === el);
+    if (!fila || fila.k < 0) return;
+    if (e.clientX - el.getBoundingClientRect().left > this.margen) return;
+    this.alternarMarcador(fila.k);
+  };
+
+  /** Con la consola elegida, la M marca la línea a la que se fue o, si no, la última que se ve. */
+  private alTeclear = (e: KeyboardEvent): void => {
+    if (e.key.toLowerCase() !== 'm' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    this.sincronizar();
+    if (!this.registro.n) return;
+    e.preventDefault();
+    this.alternarMarcador(this.actual >= 0 ? this.actual : this.lineaAbajo());
+  };
 
   // ---------- Medidas y posición ----------
 
@@ -285,13 +406,19 @@ export class VistaConsola {
     if (alto > 0) this.alto = alto;
 
     const letra = this.anchoLetra;
+    const estilos = getComputedStyle(this.caja);
+    const izquierda = parseFloat(estilos.getPropertyValue('--f-izq')) || 0;
+    const derechaFila = parseFloat(estilos.getPropertyValue('--f-der')) || 0;
+    // El ancho sin barra de scroll y sin los márgenes de la fila
+    const util = this.caja.clientWidth - izquierda - derechaFila;
     const columnaHora = this.hora === 'reloj' ? 14 : this.hora === 'delta' ? 10 : 0;
+    this.margen = izquierda + (columnaHora + 2) * letra;
     const estilo = this.caja.style;
     estilo.setProperty('--c-hora', `${columnaHora * letra}px`);
     estilo.setProperty('--c-dir', `${2 * letra}px`);
 
-    // Lo que queda para el texto: el ancho sin barra de scroll, sin márgenes y sin las columnas de la izquierda
-    const disponible = this.caja.clientWidth - 32 - (columnaHora + 2) * letra;
+    // Lo que queda para el texto: sin las columnas de la izquierda
+    const disponible = util - (columnaHora + 2) * letra;
     const columnas = Math.max(8, Math.floor((disponible - 1) / letra));
     // En hex: posición (9 letras), los bytes (3 por byte y 3 de márgenes) y lo de la derecha
     const letras = disponible / letra;
@@ -324,6 +451,10 @@ export class VistaConsola {
       this.recortesVistos = reg.recortes;
       this.descartadasVistas = reg.descartadas;
       this.actual = -1;
+      // Los marcadores de lo descartado se van (al limpiar todo, los saca el monitor)
+      const antes = this.marcas.length;
+      this.marcas = this.marcas.filter((m) => m >= reg.descartadas);
+      if (this.marcas.length !== antes) this.alCambiarMarcadores?.();
       reg.tomarCambios();
       this.indiceTexto.actualizar(0, reg.n);
       this.indiceHex.actualizar(0, reg.n);
@@ -440,6 +571,7 @@ export class VistaConsola {
       const fila = this.filas[r];
       const f = primera + r;
       if (linea < 0 || f >= m.total) {
+        fila.k = -1;
         this.escribir(fila, 'f vacia', ['', '', '', '', '', '']);
         continue;
       }
@@ -487,6 +619,7 @@ export class VistaConsola {
   private pintar(fila: Fila, l: Linea, j: number): void {
     const reg = this.registro;
     const k = l.k;
+    fila.k = k;
     const tipo = reg.tipoDe(k);
     // Un renglón de terminal lleva la hora de su primera línea
     const r = this.terminalTexto ? reg.renglon[k] : k;
@@ -495,6 +628,7 @@ export class VistaConsola {
     let clase = CLASES[tipo] + l.extra;
     if (l.color) clase += ` r${l.color}`;
     if (this.actual >= r && this.actual <= k) clase += ' ma';
+    if (this.marcada(r, k)) clase += ' mk';
 
     if (this.modo === 'texto') {
       const texto = l.vista!.texto;
@@ -585,11 +719,24 @@ export class VistaConsola {
         el.append(s);
         return s;
       });
+      partes[0].title = 'Tocá la hora para marcar la línea y volver a ella después';
       this.capa.append(el);
-      this.filas.push({ el, partes, valores: ['', '', '', '', '', ''], titulo: '' });
+      this.filas.push({ el, k: -1, partes, valores: ['', '', '', '', '', ''], titulo: '' });
     }
     while (this.filas.length > cuantas) this.filas.pop()!.el.remove();
   }
+}
+
+/** En una lista ordenada, el primer lugar con un valor igual o mayor que `x` (el largo si ninguno). */
+function primeroDesde(lista: number[], x: number): number {
+  let bajo = 0;
+  let alto = lista.length;
+  while (bajo < alto) {
+    const medio = (bajo + alto) >> 1;
+    if (lista[medio] < x) bajo = medio + 1;
+    else alto = medio;
+  }
+  return bajo;
 }
 
 /** Le suma a una línea las marcas de NMEA: el tipo de sentencia, y el checksum bien o mal. */
