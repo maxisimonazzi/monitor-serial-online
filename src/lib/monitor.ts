@@ -538,8 +538,8 @@ export class Monitor {
 
   // ---------- Búsqueda ----------
 
-  buscar(texto: string): void {
-    this.consola?.ponerBusqueda(texto);
+  buscar(texto: string, distinguir: boolean): void {
+    this.consola?.ponerBusqueda(texto, distinguir);
   }
 
   filtrar(si: boolean): void {
@@ -550,11 +550,11 @@ export class Monitor {
     return this.consola?.irACoincidencia(paso) ?? false;
   }
 
-  /** Cuántas líneas tienen lo buscado y en cuál está parada la búsqueda (0 si en ninguna). */
-  get estadoBusqueda(): { total: number; actual: number; alDia: boolean } {
+  /** Cuántas líneas tienen lo buscado, en cuál está parada la búsqueda (0 si en ninguna) y qué tiene mal. */
+  get estadoBusqueda(): { total: number; actual: number; alDia: boolean; error: string } {
     const b = this.busqueda;
     const linea = this.consola?.lineaActual ?? -1;
-    return { total: b.total, actual: linea >= 0 && b.coincide[linea] ? b.numero(linea) : 0, alDia: b.alDia };
+    return { total: b.total, actual: linea >= 0 && b.coincide[linea] ? b.numero(linea) : 0, alDia: b.alDia, error: b.error };
   }
 
   // ---------- Señales que llegan de la placa ----------

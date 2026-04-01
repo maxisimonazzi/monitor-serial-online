@@ -32,13 +32,19 @@ export interface Regla {
 
 export type Prueba = (texto: string) => boolean;
 
+/** Si el patrón va entre barras (/E \(\d+\)/i), lo que hay adentro y las letras de después. */
+export function expresionDe(patron: string): { fuente: string; banderas: string } | null {
+  const expresion = /^\/(.+)\/([a-z]*)$/s.exec(patron);
+  // Sin g ni y: test() no tiene que acordarse de dónde quedó
+  return expresion ? { fuente: expresion[1], banderas: expresion[2].replace(/[gy]/g, '') } : null;
+}
+
 /** Arma la prueba de un patrón, o dice qué tiene mal. */
 export function compilarPatron(patron: string): { prueba: Prueba; error?: undefined } | { prueba?: undefined; error: string } {
-  const expresion = /^\/(.+)\/([a-z]*)$/s.exec(patron);
+  const expresion = expresionDe(patron);
   if (expresion) {
     try {
-      // Sin g ni y: test() no tiene que acordarse de dónde quedó
-      const re = new RegExp(expresion[1], expresion[2].replace(/[gy]/g, ''));
+      const re = new RegExp(expresion.fuente, expresion.banderas);
       return { prueba: (t) => re.test(t) };
     } catch (e) {
       return { error: `La expresión no es válida (${(e as Error).message})` };

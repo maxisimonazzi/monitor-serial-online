@@ -2,14 +2,57 @@
 // página, y las que tienen lo buscado quedan marcadas. La consola usa esas marcas para saltar de una a
 // otra y, si se pide, para mostrar solo esas líneas.
 //
+// Lo buscado es texto, o una expresión regular si va entre barras (/E \(\d+\)/), como en las reglas. Sin
+// distinguir mayúsculas, salvo que se pida.
+//
 // Con el CR que vuelve al principio, se busca en lo que se ve: en cada renglón, lo que quedó escrito; las
 // líneas que se pisaron no cuentan.
 
+import { expresionDe } from './reglas.ts';
 import { CR_SOLO, type Registro } from './registro.ts';
 
+/** Lo buscado ya armado: si una línea lo tiene, y dónde. */
+export interface Buscador {
+  prueba(texto: string): boolean;
+  /** De a dos números: desde y hasta (sin incluirlo). */
+  posiciones(texto: string): number[];
+}
+
+/** Arma lo que se busca, o dice qué tiene mal la expresión. */
+export function compilarBusqueda(texto: string, distinguir: boolean): Buscador | { error: string } {
+  const expresion = expresionDe(texto);
+  if (expresion) {
+    let banderas = expresion.banderas;
+    if (!distinguir && !banderas.includes('i')) banderas += 'i';
+    let re: RegExp;
+    let todas: RegExp;
+    try {
+      re = new RegExp(expresion.fuente, banderas);
+      todas = new RegExp(expresion.fuente, `${banderas}g`);
+    } catch (e) {
+      return { error: `La expresión no es válida (${(e as Error).message})` };
+    }
+    return {
+      prueba: (t) => re.test(t),
+      posiciones: (t) => {
+        const r: number[] = [];
+        // Las que no tienen largo (como /x*/) no se pueden resaltar
+        for (const m of t.matchAll(todas)) if (m[0].length) r.push(m.index, m.index + m[0].length);
+        return r;
+      },
+    };
+  }
+  if (distinguir) return { prueba: (t) => t.includes(texto), posiciones: (t) => posiciones(t, texto, true) };
+  const buscado = texto.toLowerCase();
+  return { prueba: (t) => t.toLowerCase().includes(buscado), posiciones: (t) => posiciones(t, buscado) };
+}
+
 export class Busqueda {
-  /** Lo que se busca, en minúsculas. Vacío: no se busca nada. */
+  /** Lo que se busca, como se escribió. Vacío: no se busca nada. */
   consulta = '';
+  distinguir = false;
+  /** Qué tiene mal la expresión ('' si nada). */
+  error = '';
   /** 1 si la línea tiene lo buscado. */
   coincide = new Uint8Array(4096);
   /** Cuántas líneas lo tienen. */
@@ -18,6 +61,8 @@ export class Busqueda {
   alDia = true;
 
   private readonly registro: Registro;
+  private buscador: Buscador | null = null;
+  private clave = '0';
   /** Se busca en los renglones de terminal (el CR solo vuelve al principio). */
   private terminal = false;
   private revisadas = 0;
@@ -29,14 +74,23 @@ export class Busqueda {
   }
 
   get activa(): boolean {
-    return this.consulta !== '';
+    return this.buscador !== null;
   }
 
-  /** Cambia lo que se busca. Devuelve false si era lo mismo. */
-  poner(texto: string): boolean {
-    const consulta = texto.toLowerCase();
-    if (consulta === this.consulta) return false;
-    this.consulta = consulta;
+  /** Cambia lo que se busca. Devuelve false si es lo mismo (sin distinguir mayúsculas, "Error" y "error" lo son). */
+  poner(texto: string, distinguir = false): boolean {
+    const clave = distinguir || expresionDe(texto) ? `${+distinguir}${texto}` : `0${texto.toLowerCase()}`;
+    if (clave === this.clave) return false;
+    this.clave = clave;
+    this.consulta = texto;
+    this.distinguir = distinguir;
+    this.buscador = null;
+    this.error = '';
+    if (texto) {
+      const b = compilarBusqueda(texto, distinguir);
+      if ('error' in b) this.error = b.error;
+      else this.buscador = b;
+    }
     this.reiniciar();
     return true;
   }
@@ -48,6 +102,11 @@ export class Busqueda {
     this.reiniciar();
   }
 
+  /** Dónde está lo buscado en un texto (para resaltarlo). */
+  posiciones(texto: string): number[] {
+    return this.buscador ? this.buscador.posiciones(texto) : [];
+  }
+
   /** Revisa las líneas que faltan durante `ms` milisegundos como mucho. Devuelve true si quedó al día. */
   avanzar(ms: number): boolean {
     const reg = this.registro;
@@ -56,7 +115,8 @@ export class Busqueda {
       this.recortesVistos = reg.recortes;
       this.reiniciar();
     }
-    if (!this.activa) {
+    const buscador = this.buscador;
+    if (!buscador) {
       this.revisadas = reg.n;
       this.alDia = true;
       return true;
@@ -67,8 +127,8 @@ export class Busqueda {
     while (k < reg.n) {
       const antes = this.coincide[k];
       let ahora = 0;
-      if (!this.terminal) ahora = reg.textoDe(k).toLowerCase().includes(this.consulta) ? 1 : 0;
-      else if (!reg.pisada(k)) ahora = reg.renglonDe(k).texto.toLowerCase().includes(this.consulta) ? 1 : 0;
+      if (!this.terminal) ahora = buscador.prueba(reg.textoDe(k)) ? 1 : 0;
+      else if (!reg.pisada(k)) ahora = buscador.prueba(reg.renglonDe(k).texto) ? 1 : 0;
       if (antes !== ahora) {
         this.coincide[k] = ahora;
         this.total += ahora - antes;
@@ -137,11 +197,11 @@ export class Busqueda {
   }
 }
 
-/** Dónde aparece lo buscado en un texto: de a dos números, desde y hasta. */
-export function posiciones(texto: string, consulta: string): number[] {
+/** Dónde aparece lo buscado en un texto: de a dos números, desde y hasta. Sin `distinguir`, `consulta` va en minúsculas. */
+export function posiciones(texto: string, consulta: string, distinguir = false): number[] {
   const r: number[] = [];
   if (!consulta) return r;
-  const t = texto.toLowerCase();
+  const t = distinguir ? texto : texto.toLowerCase();
   let i = t.indexOf(consulta);
   while (i >= 0) {
     r.push(i, i + consulta.length);

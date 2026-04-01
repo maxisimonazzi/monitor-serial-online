@@ -10,7 +10,7 @@
 // Con el CR que vuelve al principio, en texto las líneas que se pisaron también ocupan cero filas y la
 // última de cada renglón muestra lo que quedó escrito.
 
-import { posiciones, type Busqueda } from './busqueda.ts';
+import type { Busqueda } from './busqueda.ts';
 import { filaHex, horaDelta, horaReloj, posicionHex } from './formato.ts';
 import { IndiceFilas } from './indice-filas.ts';
 import { claseDeEstilo, PROTO_BIEN, PROTO_MAL, PROTO_TIPO, type Visible } from './limpieza.ts';
@@ -223,8 +223,8 @@ export class VistaConsola {
   // ---------- Búsqueda ----------
 
   /** Busca: lo encontrado se resalta y, si se está filtrando, quedan solo esas líneas. */
-  ponerBusqueda(texto: string): void {
-    if (!this.busqueda.poner(texto)) return;
+  ponerBusqueda(texto: string, distinguir: boolean): void {
+    if (!this.busqueda.poner(texto, distinguir)) return;
     this.actual = -1;
     this.pedirDibujo();
   }
@@ -461,7 +461,7 @@ export class VistaConsola {
     const color = rx && vista && this.reglas.hayColores ? this.reglas.colorDe(vista.texto) : 0;
     let marcas: number[] | null = null;
     if (this.modo === 'texto' && vista && this.busqueda.activa) {
-      marcas = posiciones(vista.texto, this.busqueda.consulta);
+      marcas = this.busqueda.posiciones(vista.texto);
       if (!marcas.length) marcas = null;
     }
     let derecha: string[] | null = null;

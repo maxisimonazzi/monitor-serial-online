@@ -102,8 +102,9 @@ const cuentaModbus = reactive({ tramas: 0, malas: 0, excepciones: 0 });
 
 const buscando = ref(false);
 const textoBuscar = ref('');
+const distinguir = ref(false);
 const filtrar = ref(false);
-const busqueda = reactive({ total: 0, actual: 0, alDia: true });
+const busqueda = reactive({ total: 0, actual: 0, alDia: true, error: '' });
 const grabacion = reactive({ activa: false, nombre: '', bytes: 0 });
 const sePuedeGrabar = ref(false);
 
@@ -179,6 +180,7 @@ const subtitulo = computed(() => {
 });
 const cuentaBusqueda = computed(() => {
   if (!textoBuscar.value) return '';
+  if (busqueda.error) return 'Expresión mal escrita';
   const falta = busqueda.alDia ? '' : '…';
   if (busqueda.total === 0) return busqueda.alDia ? 'Ninguna' : 'Buscando…';
   if (busqueda.actual) return `${entero(busqueda.actual)} de ${entero(busqueda.total)}${falta}`;
@@ -345,14 +347,14 @@ function cerrarBusqueda(): void {
   buscando.value = false;
   textoBuscar.value = '';
   filtrar.value = false;
-  monitor?.buscar('');
+  monitor?.buscar('', distinguir.value);
   monitor?.filtrar(false);
 }
 
 function irA(paso: 1 | -1): void {
   if (!monitor) return;
   clearTimeout(demoraBusqueda);
-  monitor.buscar(textoBuscar.value);
+  monitor.buscar(textoBuscar.value, distinguir.value);
   monitor.irACoincidencia(paso);
   Object.assign(busqueda, monitor.estadoBusqueda);
 }
@@ -513,11 +515,11 @@ onMounted(async () => {
     () => ajustes.eco,
     (si) => monitor?.ponerEco(si),
   );
-  watch(textoBuscar, (texto) => {
+  watch([textoBuscar, distinguir], ([texto, si]) => {
     // Se espera a que se termine de escribir: buscar en un millón de líneas lleva su tiempo
     clearTimeout(demoraBusqueda);
     demoraBusqueda = window.setTimeout(() => {
-      monitor?.buscar(texto);
+      monitor?.buscar(texto, si);
       if (monitor) Object.assign(busqueda, monitor.estadoBusqueda);
     }, 150);
   });
@@ -778,14 +780,26 @@ onBeforeUnmount(() => {
               spellcheck="false"
               placeholder="Buscar en todo lo que llegó"
               aria-label="Buscar en la consola"
+              title="Un texto, o una expresión regular entre barras, como /error \d+/"
+              :aria-invalid="!!busqueda.error"
               @keydown="teclaBuscar"
             />
-            <span class="cuenta" aria-live="polite">{{ cuentaBusqueda }}</span>
+            <span class="cuenta" :class="{ mal: busqueda.error }" :title="busqueda.error || undefined" aria-live="polite">{{ cuentaBusqueda }}</span>
             <button class="boton boton-sec boton-mini" type="button" :disabled="!textoBuscar || !busqueda.total" title="Anterior (Shift+Enter)" aria-label="Anterior" @click="irA(-1)">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
             </button>
             <button class="boton boton-sec boton-mini" type="button" :disabled="!textoBuscar || !busqueda.total" title="Siguiente (Enter)" aria-label="Siguiente" @click="irA(1)">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            </button>
+            <button
+              class="boton boton-sec boton-mini aa"
+              type="button"
+              :aria-pressed="distinguir"
+              :title="distinguir ? 'Distingue mayúsculas de minúsculas' : 'No distingue mayúsculas de minúsculas'"
+              aria-label="Distinguir mayúsculas"
+              @click="distinguir = !distinguir"
+            >
+              Aa
             </button>
             <Interruptor v-model="filtrar" class="chico" texto="Solo esas líneas" titulo="Muestra solo las líneas que tienen lo buscado" :desactivado="!textoBuscar" />
             <button class="cerrar" type="button" title="Cerrar la búsqueda (Esc)" aria-label="Cerrar la búsqueda" @click="cerrarBusqueda">
