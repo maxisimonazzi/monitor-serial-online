@@ -40,6 +40,7 @@ import Interruptor from './Interruptor.vue';
 import ListaComandos from './ListaComandos.vue';
 import ListaPerfiles from './ListaPerfiles.vue';
 import ListaReglas from './ListaReglas.vue';
+import MenuMas from './MenuMas.vue';
 import Segmentos from './Segmentos.vue';
 
 const VISTAS: { valor: Vista; texto: string }[] = [
@@ -674,12 +675,13 @@ onBeforeUnmount(() => {
     <main class="trabajo">
       <div class="columna-consola">
         <section class="huella consola" data-ref="J1" aria-label="Consola">
+          <!-- En el celular quedan la vista y buscar; lo demás va en el menú "⋯" -->
           <div v-show="!vacio" class="barra-consola">
             <div class="grupo">
-              <span class="rotulo">Vista</span>
+              <span class="rotulo solo-ancho">Vista</span>
               <Segmentos v-model="ajustes.vista" :opciones="VISTAS" etiqueta="Vista" chicos />
             </div>
-            <div v-show="ajustes.vista !== 'grafico'" class="grupo">
+            <div v-show="ajustes.vista !== 'grafico'" class="grupo solo-ancho">
               <span class="rotulo">Hora</span>
               <Segmentos v-model="ajustes.hora" :opciones="HORAS" etiqueta="Hora de cada línea" chicos />
             </div>
@@ -688,26 +690,27 @@ onBeforeUnmount(() => {
               v-if="ajustes.vista !== 'grafico'"
               class="boton boton-sec boton-chico"
               type="button"
+              aria-label="Buscar"
               :aria-pressed="buscando"
               title="Buscar en todo lo que llegó, o ir a una hora (Ctrl+F)"
               @click="buscando ? cerrarBusqueda() : abrirBusqueda()"
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="m20 20-4.5-4.5" /></svg>
-              Buscar
+              <span class="solo-ancho">Buscar</span>
             </button>
             <template v-else>
-              <button class="boton boton-sec boton-chico" type="button" :disabled="!series.length" title="Baja todos los números que llegaron, para abrirlos en una planilla" @click="exportarCsv">
+              <button class="boton boton-sec boton-chico solo-ancho" type="button" :disabled="!series.length" title="Baja todos los números que llegaron, para abrirlos en una planilla" @click="exportarCsv">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
                 CSV
               </button>
-              <button class="boton boton-sec boton-chico" type="button" :disabled="!series.length" title="Guarda el gráfico como imagen" @click="guardarImagen">
+              <button class="boton boton-sec boton-chico solo-ancho" type="button" :disabled="!series.length" title="Guarda el gráfico como imagen" @click="guardarImagen">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1" /><path d="m4 16 5-5 4 4 2-2 5 5" /></svg>
                 PNG
               </button>
             </template>
             <button
               v-if="sePuedeGrabar"
-              class="boton boton-sec boton-chico grabar"
+              class="boton boton-sec boton-chico grabar solo-ancho"
               type="button"
               :aria-pressed="grabacion.activa"
               :title="grabacion.activa ? `Deja de grabar en ${grabacion.nombre}` : 'Graba en un archivo lo que hay en la consola y todo lo que llegue, mientras llega'"
@@ -716,14 +719,54 @@ onBeforeUnmount(() => {
               <span class="punto" aria-hidden="true"></span>
               {{ grabacion.activa ? 'Parar' : 'Grabar' }}
             </button>
-            <button class="boton boton-sec boton-chico" type="button" title="Borra la consola, el gráfico y los contadores" @click="limpiar">
+            <button class="boton boton-sec boton-chico solo-ancho" type="button" title="Borra la consola, el gráfico y los contadores" @click="limpiar">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
               Limpiar
             </button>
-            <button class="boton boton-sec boton-chico" type="button" :disabled="!hayDatos" title="Baja todo lo que hay en la consola, con la hora como la estás viendo" @click="exportar">
+            <button
+              class="boton boton-sec boton-chico solo-ancho"
+              type="button"
+              :disabled="!hayDatos"
+              title="Baja todo lo que hay en la consola, con la hora como la estás viendo"
+              @click="exportar"
+            >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
               Exportar .txt
             </button>
+            <MenuMas class="solo-angosto" etiqueta="Más opciones de la consola" :titulo="ajustes.vista === 'grafico' ? 'Bajar, grabar y limpiar' : 'Hora, grabar, limpiar y exportar'">
+              <template v-if="ajustes.vista !== 'grafico'">
+                <div role="group" aria-label="Hora de cada línea">
+                  <span class="menu-rotulo" aria-hidden="true">Hora</span>
+                  <button v-for="h in HORAS" :key="h.valor" type="button" role="menuitemradio" :aria-checked="ajustes.hora === h.valor" :title="h.titulo" @click="ajustes.hora = h.valor">
+                    {{ h.texto }}
+                  </button>
+                </div>
+                <hr aria-hidden="true" />
+              </template>
+              <template v-else>
+                <button type="button" :disabled="!series.length" @click="exportarCsv">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
+                  Bajar los números (CSV)
+                </button>
+                <button type="button" :disabled="!series.length" @click="guardarImagen">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1" /><path d="m4 16 5-5 4 4 2-2 5 5" /></svg>
+                  Guardar el gráfico (PNG)
+                </button>
+              </template>
+              <button v-if="sePuedeGrabar" type="button" class="grabar" :class="{ activa: grabacion.activa }" @click="alternarGrabacion">
+                <span class="icono" aria-hidden="true"><span class="punto"></span></span>
+                {{ grabacion.activa ? 'Parar la grabación' : 'Grabar en un archivo' }}
+              </button>
+              <button type="button" :disabled="!hayDatos" @click="exportar">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
+                Exportar .txt
+              </button>
+              <hr aria-hidden="true" />
+              <button type="button" @click="limpiar">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+                Limpiar
+              </button>
+            </MenuMas>
           </div>
 
           <div v-if="!vacio && ajustes.vista !== 'grafico' && hayBarraTramas" class="barra-tramas">
@@ -818,7 +861,9 @@ onBeforeUnmount(() => {
                 v-model="textoBuscar"
                 type="search"
                 autocomplete="off"
+                autocapitalize="off"
                 spellcheck="false"
+                enterkeyhint="search"
                 placeholder="Buscar en todo lo que llegó"
                 aria-label="Buscar en la consola"
                 title="Un texto, o una expresión regular entre barras, como /error \d+/"

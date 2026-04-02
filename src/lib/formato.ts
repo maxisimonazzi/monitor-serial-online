@@ -12,6 +12,12 @@ export function horaReloj(t: number): string {
   return `${dos(d.getHours())}:${dos(d.getMinutes())}:${dos(d.getSeconds())}.${tres(d.getMilliseconds())}`;
 }
 
+/** La hora sin milésimas, para cuando no hay lugar (en el celular): 14:03:21 */
+export function horaCorta(t: number): string {
+  const d = new Date(t);
+  return `${dos(d.getHours())}:${dos(d.getMinutes())}:${dos(d.getSeconds())}`;
+}
+
 /** "14:03", "14:03:21" o "14:03:21.5" a milisegundos desde la medianoche; NaN si no es una hora. */
 export function leerHora(texto: string): number {
   const m = /^\s*(\d{1,2}):(\d{2})(?::(\d{2})(?:[.,](\d{1,3}))?)?\s*$/.exec(texto);
@@ -67,11 +73,12 @@ export function tamano(bytes: number): string {
 const HEX = Array.from({ length: 256 }, (_, b) => b.toString(16).toUpperCase().padStart(2, '0'));
 
 /** Una fila de la vista hex: los bytes separados por espacio (con un espacio más a la mitad) y su ASCII. */
-export function filaHex(bytes: Uint8Array, porFila: number): { hex: string; ascii: string } {
+export function filaHex(bytes: Uint8Array, porFila: number, separar = true): { hex: string; ascii: string } {
   let hex = '';
   let ascii = '';
   for (let i = 0; i < bytes.length; i++) {
-    if (i > 0) hex += i === porFila / 2 ? '  ' : ' ';
+    // Un espacio de más en la mitad, salvo que no haya lugar (en un celular)
+    if (i > 0) hex += separar && i === porFila / 2 ? '  ' : ' ';
     const b = bytes[i];
     hex += HEX[b];
     ascii += b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : '·';

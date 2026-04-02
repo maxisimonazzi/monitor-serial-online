@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // La barra de abajo: lo que se le manda a la placa. Texto, texto con escapes, bytes en hex (con su suma
 // de control, si se elige una), tecla por tecla (para el REPL de MicroPython y los menús que esperan
-// una tecla) o, cortando en tramas Modbus, un pedido armado con sus campos.
+// una tecla) o, cortando en tramas Modbus, un pedido armado con sus campos. Tecla por tecla, en un
+// celular aparecen las teclas que su teclado no tiene (Esc, Tab, las flechas).
 import { computed, onMounted, ref, watch } from 'vue';
 import { guardar, leer, revisarHistorial, type ModoEnvio } from '../lib/ajustes.ts';
 import { bytesDeSuma, SUMAS, type Suma } from '../lib/crc.ts';
@@ -28,6 +29,16 @@ const MODO_MODBUS = { valor: 'modbus' as const, texto: 'Modbus', titulo: 'Arma u
 const MODOS = computed(() => (props.hayModbus ? [MODO_MODBUS, ...MODOS_BASE] : MODOS_BASE));
 const OPCIONES_FIN = (Object.keys(FINES) as Fin[]).map((valor) => ({ valor, texto: FINES[valor].texto }));
 const OPCIONES_SUMA = (Object.keys(SUMAS) as Suma[]).map((valor) => ({ valor, ...SUMAS[valor] }));
+/** Las teclas que el teclado de un celular no tiene, para el modo Teclas. */
+// Las flechas van dibujadas: en la letra mono ← y → salen más chicas que ↑ y ↓
+const TECLAS_EXTRA = [
+  { tecla: 'Escape', texto: 'Esc' },
+  { tecla: 'Tab', texto: 'Tab' },
+  { tecla: 'ArrowLeft', nombre: 'Flecha a la izquierda', trazo: 'M19 12H5M11 6l-6 6 6 6' },
+  { tecla: 'ArrowUp', nombre: 'Flecha arriba', trazo: 'M12 19V5M6 11l6-6 6 6' },
+  { tecla: 'ArrowDown', nombre: 'Flecha abajo', trazo: 'M12 5v14M6 13l6 6 6-6' },
+  { tecla: 'ArrowRight', nombre: 'Flecha a la derecha', trazo: 'M5 12h14M13 6l6 6-6 6' },
+];
 
 const mensaje = ref('');
 const campo = ref<HTMLInputElement | null>(null);
@@ -125,6 +136,13 @@ function control(codigo: number): void {
   campo.value?.focus();
 }
 
+/** Una de las teclas de pantalla: se manda como si se hubiera apretado. */
+function mandarTecla(tecla: string): void {
+  const bytes = bytesDeTecla({ key: tecla, ctrlKey: false, altKey: false, metaKey: false }, fin.value);
+  if (bytes) emit('enviar', bytes, false);
+  campo.value?.focus();
+}
+
 /** Para que el monitor pueda llevar el foco acá (por ejemplo, al elegir un comando). */
 defineExpose({ enfocar: () => campo.value?.focus() });
 </script>
@@ -150,6 +168,9 @@ defineExpose({ enfocar: () => campo.value?.focus() });
         v-model="mensaje"
         autocomplete="off"
         spellcheck="false"
+        autocapitalize="off"
+        autocorrect="off"
+        enterkeyhint="send"
         :class="{ mono: modo !== 'texto' }"
         :disabled="!conectado"
         :placeholder="ayuda"
@@ -181,8 +202,24 @@ defineExpose({ enfocar: () => campo.value?.focus() });
       </button>
     </template>
     <template v-else>
-      <button class="boton boton-sec" type="button" :disabled="!conectado" title="Manda Ctrl+C: corta lo que está corriendo" @click="control(3)">Ctrl+C</button>
-      <button class="boton boton-sec" type="button" :disabled="!conectado" title="Manda Ctrl+D: en MicroPython, reinicia" @click="control(4)">Ctrl+D</button>
+      <!-- Apretarlas no le saca el foco al campo: el teclado del celular no se cierra -->
+      <div class="teclas-extra" role="group" aria-label="Teclas que el teclado del celular no tiene">
+        <button
+          v-for="t in TECLAS_EXTRA"
+          :key="t.tecla"
+          class="boton boton-sec"
+          type="button"
+          :disabled="!conectado"
+          :aria-label="t.nombre"
+          @mousedown.prevent
+          @click="mandarTecla(t.tecla)"
+        >
+          <svg v-if="t.trazo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="t.trazo" /></svg>
+          <template v-else>{{ t.texto }}</template>
+        </button>
+      </div>
+      <button class="boton boton-sec" type="button" :disabled="!conectado" title="Manda Ctrl+C: corta lo que está corriendo" @mousedown.prevent @click="control(3)">Ctrl+C</button>
+      <button class="boton boton-sec" type="button" :disabled="!conectado" title="Manda Ctrl+D: en MicroPython, reinicia" @mousedown.prevent @click="control(4)">Ctrl+D</button>
     </template>
   </form>
 </template>

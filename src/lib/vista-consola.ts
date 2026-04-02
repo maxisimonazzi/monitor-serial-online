@@ -13,7 +13,7 @@
 // descarta lo viejo.
 
 import type { Busqueda } from './busqueda.ts';
-import { filaHex, horaDelta, horaReloj, momentoDeHora, posicionHex } from './formato.ts';
+import { filaHex, horaCorta, horaDelta, horaReloj, momentoDeHora, posicionHex } from './formato.ts';
 import { IndiceFilas } from './indice-filas.ts';
 import { claseDeEstilo, PROTO_BIEN, PROTO_MAL, PROTO_TIPO, type Visible } from './limpieza.ts';
 import { decodificar, type Trama } from './modbus.ts';
@@ -89,6 +89,10 @@ export class VistaConsola {
   private nmea = false;
   /** El CR solo vuelve al principio del renglón (la consola de texto muestra renglones de terminal). */
   private terminal = false;
+  /** Poco lugar (el celular): la hora sin milésimas y, en hex, sin la columna de la posición. */
+  private compacta = false;
+  /** En hex, la columna de la posición (y el espacio de más en la mitad de los bytes). */
+  private conPosicion = true;
   /** Hasta dónde llega el margen de una fila, en píxeles: tocarlo marca la línea. */
   private margen = 0;
   /** Las líneas marcadas, contando las descartadas (así no se corren), en orden. */
@@ -431,7 +435,9 @@ export class VistaConsola {
     const derechaFila = parseFloat(estilos.getPropertyValue('--f-der')) || 0;
     // El ancho sin barra de scroll y sin los márgenes de la fila
     const util = this.caja.clientWidth - izquierda - derechaFila;
-    const columnaHora = this.hora === 'reloj' ? 14 : this.hora === 'delta' ? 10 : 0;
+    // Con menos de 64 letras (un celular) la hora va sin milésimas
+    this.compacta = util / letra < 64;
+    const columnaHora = this.hora === 'reloj' ? (this.compacta ? 9 : 14) : this.hora === 'delta' ? 10 : 0;
     this.margen = izquierda + (columnaHora + 2) * letra;
     const estilo = this.caja.style;
     estilo.setProperty('--c-hora', `${columnaHora * letra}px`);
@@ -440,13 +446,17 @@ export class VistaConsola {
     // Lo que queda para el texto: sin las columnas de la izquierda
     const disponible = util - (columnaHora + 2) * letra;
     const columnas = Math.max(8, Math.floor((disponible - 1) / letra));
-    // En hex: posición (9 letras), los bytes (3 por byte y 3 de márgenes) y lo de la derecha
+    // En hex: posición (9 letras), los bytes (3 por byte y 3 de márgenes) y lo de la derecha. Si no entran
+    // 16 bytes van 8 y, si tampoco, se saca la posición y el espacio de más de la mitad.
     const letras = disponible / letra;
     const derecha = this.derecha === 'modbus' ? ANCHO_MODBUS : anchoColumna(this.derecha, 16);
     const porFila = letras >= 9 + 51 + derecha ? 16 : 8;
-    this.anchoDerecha = Math.max(8, Math.floor(letras) - 9 - (porFila * 3 + 3));
-    estilo.setProperty('--c-pos', `${9 * letra}px`);
-    estilo.setProperty('--c-bytes', `${(porFila * 3 + 3) * letra}px`);
+    const posicion = porFila === 16 || letras >= 9 + 27 + anchoColumna(this.derecha === 'modbus' ? 'ascii' : this.derecha, 8) ? 9 : 0;
+    this.conPosicion = posicion > 0;
+    const bytes = porFila * 3 + (posicion ? 3 : 0);
+    this.anchoDerecha = Math.max(8, Math.floor(letras) - posicion - bytes);
+    estilo.setProperty('--c-pos', `${posicion * letra}px`);
+    estilo.setProperty('--c-bytes', `${bytes * letra}px`);
 
     if (columnas !== this.columnas) {
       this.columnas = columnas;
@@ -665,7 +675,7 @@ export class VistaConsola {
       return;
     }
     const bytes = reg.bytesDe(k).subarray(j * this.porFila, (j + 1) * this.porFila);
-    const { hex, ascii } = filaHex(bytes, this.porFila);
+    const { hex, ascii } = filaHex(bytes, this.porFila, this.conPosicion);
     const posicion =
       tipo === RX ? posicionHex(reg.rxDescartados + reg.inicio[k] + j * this.porFila) : j === 0 ? 'enviado' : '';
     let derecha = ascii;
@@ -683,7 +693,7 @@ export class VistaConsola {
   }
 
   private textoHora(k: number): string {
-    if (this.hora === 'reloj') return horaReloj(this.registro.t[k]);
+    if (this.hora === 'reloj') return this.compacta ? horaCorta(this.registro.t[k]) : horaReloj(this.registro.t[k]);
     if (this.hora === 'delta') return k === 0 ? horaDelta(0) : horaDelta(this.registro.t[k] - this.registro.t[k - 1]);
     return '';
   }

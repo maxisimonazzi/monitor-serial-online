@@ -214,7 +214,39 @@ button, input, select { font: inherit; color: inherit; }
 .empuje { flex: 1; }
 .grabar .punto, .grabando .punto { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--silk-3); }
 .grabar[aria-pressed='true'] { border-color: color-mix(in srgb, var(--error) 60%, transparent); }
-.grabar[aria-pressed='true'] .punto, .grabando .punto { background: var(--error); }
+.grabar[aria-pressed='true'] .punto, .grabando .punto, .menu .grabar.activa .punto { background: var(--error); }
+
+/* El menú "⋯" del celular: lo que no entra en la barra de la consola */
+.menu-mas { display: contents; }
+.mas[aria-expanded='true'] { border-color: var(--silk); background: color-mix(in srgb, var(--silk) 8%, transparent); }
+.menu {
+  min-width: 230px; margin: 0; padding: 6px;
+  border: 1px solid var(--silk-line); border-radius: var(--r);
+  background: var(--mask-3); color: var(--silk);
+  box-shadow: 0 12px 28px -8px rgba(0, 0, 0, .7);
+}
+/* Abajo del botón; si no entra, arriba o hacia el otro lado. Sin anclas de CSS lo ubica MenuMas.vue */
+@supports (position-area: block-end) {
+  .menu { inset: auto; margin-block-start: 4px; position-area: block-end span-inline-end; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; }
+}
+@supports not (position-area: block-end) {
+  .menu { position: fixed; inset: auto; }
+}
+.menu [role='menu'], .menu [role='group'] { display: grid; }
+.menu button {
+  display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 14px 0 10px;
+  border: 0; border-radius: var(--r); background: transparent; color: var(--silk);
+  font: 500 0.95rem/1.2 var(--font); text-align: left; cursor: pointer;
+}
+.menu button:hover:not(:disabled), .menu button:focus-visible { background: color-mix(in srgb, var(--silk) 7%, transparent); }
+.menu button:focus-visible { outline-offset: -2px; }
+.menu button:disabled { opacity: .45; cursor: not-allowed; }
+.menu button svg, .menu .icono { flex: none; width: 16px; height: 16px; }
+.menu .icono { display: grid; place-items: center; }
+.menu [role='menuitemradio']::before { content: ""; flex: none; width: 16px; color: var(--gold); text-align: center; }
+.menu [role='menuitemradio'][aria-checked='true']::before { content: "✓" / ""; }
+.menu-rotulo { padding: 6px 10px 2px; color: var(--silk-3); font-size: 0.8125rem; }
+.menu hr { margin: 6px 4px; border: 0; border-top: 1px solid var(--silk-faint); }
 
 /* Tramas: cómo se cortan y cómo se leen, o lo que dice el GPS */
 .barra-tramas {
@@ -274,6 +306,18 @@ button, input, select { font: inherit; color: inherit; }
   .barra-buscar .cerrar { grid-column: 2; grid-row: 1; margin-top: 2px; }
   .buscar-texto, .ir-hora { flex-wrap: wrap; }
   .ir-hora { grid-column: 1; }
+}
+/* En un celular, tres renglones: lo buscado con la cuenta y la cruz; las flechas y las opciones; la hora */
+@container consola (max-width: 560px) {
+  .barra-buscar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+  .buscar-texto { display: contents; }
+  .barra-buscar input[type='search'] { flex-basis: 6em; }
+  .barra-buscar .cuenta { min-width: 5.5em; }
+  .barra-buscar .cerrar { order: 1; margin-top: 0; }
+  .barra-buscar::after { content: ''; order: 2; flex-basis: 100%; margin-top: -8px; }
+  .buscar-texto > .cuenta ~ * { order: 3; }
+  .barra-buscar .aa { margin-left: auto; }
+  .ir-hora { order: 4; }
 }
 .cerrar {
   display: grid; place-items: center; flex: none; width: 32px; height: 32px; margin-left: auto;
@@ -445,6 +489,12 @@ button, input, select { font: inherit; color: inherit; }
 .envio select.suma:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 25%, transparent); }
 .envio.teclas input { caret-color: var(--gold); }
 .envio.teclas input:focus { border-color: var(--gold); }
+/* Las teclas que le faltan al teclado de un celular: solo en pantallas táctiles o angostas */
+.teclas-extra { display: none; gap: 6px; }
+.teclas-extra .boton { min-width: 44px; padding: 0 10px; }
+@media (max-width: 640px), (pointer: coarse) {
+  .teclas-extra { display: flex; flex-wrap: wrap; }
+}
 
 /* El pedido Modbus: sus campos en la misma caja que el mensaje, y la trama que sale a la derecha */
 .campos-modbus {
@@ -624,8 +674,18 @@ button, input, select { font: inherit; color: inherit; }
   .comandos .lista { max-height: 320px; }
   .separador { display: none; }
 }
+@media (min-width: 641px) {
+  .solo-angosto { display: none !important; }
+}
+/* Un celular: la barra de la consola deja la vista y buscar (lo demás va en "⋯") y la letra achica */
 @media (max-width: 640px) {
+  .solo-ancho { display: none !important; }
   .puerto, .trabajo { padding-left: 12px; padding-right: 12px; }
+  .barra-consola { gap: 8px; padding: 10px 10px 10px 14px; }
+  .barra-tramas, .barra-buscar { padding-left: 14px; padding-right: 10px; }
+  .pie-consola { padding-left: 14px; }
+  .salida { --fila: 20px; --f-izq: 8px; --f-der: 4px; font-size: 0.75rem; }
+  .f.mk::before, .f:not(.vacia):has(> .h:hover, > .d:hover)::before { left: 1px; width: 5px; }
   .envio { flex-wrap: wrap; }
   .campo-envio { flex-basis: 100%; }
 }
