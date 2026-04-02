@@ -23,7 +23,7 @@ import {
   type Vista,
 } from '../lib/ajustes.ts';
 import { prepararEnvio } from '../lib/envio.ts';
-import { entero, tamano } from '../lib/formato.ts';
+import { entero, leerHora, tamano } from '../lib/formato.ts';
 import { puedeGrabar } from '../lib/grabador.ts';
 import { Monitor, type Estado } from '../lib/monitor.ts';
 import { textoGga, textoRmc } from '../lib/nmea.ts';
@@ -105,6 +105,8 @@ const textoBuscar = ref('');
 const distinguir = ref(false);
 const filtrar = ref(false);
 const busqueda = reactive({ total: 0, actual: 0, alDia: true, error: '' });
+const horaIr = ref('');
+const avisoHora = ref('');
 const marcadores = reactive({ total: 0, actual: 0 });
 const grabacion = reactive({ activa: false, nombre: '', bytes: 0 });
 const sePuedeGrabar = ref(false);
@@ -349,6 +351,7 @@ function cerrarBusqueda(): void {
   buscando.value = false;
   textoBuscar.value = '';
   filtrar.value = false;
+  avisoHora.value = '';
   monitor?.buscar('', distinguir.value);
   monitor?.filtrar(false);
 }
@@ -366,6 +369,19 @@ function leerPosicion(): void {
   if (!monitor) return;
   Object.assign(busqueda, monitor.estadoBusqueda);
   Object.assign(marcadores, monitor.estadoMarcadores);
+}
+
+function irAHora(): void {
+  if (!monitor || !horaIr.value) return;
+  const ms = leerHora(horaIr.value);
+  if (Number.isNaN(ms)) {
+    avisoHora.value = 'Escribí una hora, como 14:03:21';
+    return;
+  }
+  const r = monitor.irAHora(ms);
+  // Se va igual a la punta que corresponde, y se dice por qué
+  avisoHora.value = r === 'antes' ? 'Antes de lo primero' : r === 'despues' ? 'Después de lo último' : '';
+  leerPosicion();
 }
 
 // ---------- Marcadores ----------
@@ -546,6 +562,7 @@ onMounted(async () => {
       if (monitor) Object.assign(busqueda, monitor.estadoBusqueda);
     }, 150);
   });
+  watch(horaIr, () => (avisoHora.value = ''));
   watch(filtrar, (si) => monitor?.filtrar(si));
 });
 
@@ -672,7 +689,7 @@ onBeforeUnmount(() => {
               class="boton boton-sec boton-chico"
               type="button"
               :aria-pressed="buscando"
-              title="Buscar en todo lo que llegó (Ctrl+F)"
+              title="Buscar en todo lo que llegó, o ir a una hora (Ctrl+F)"
               @click="buscando ? cerrarBusqueda() : abrirBusqueda()"
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="m20 20-4.5-4.5" /></svg>
@@ -794,37 +811,47 @@ onBeforeUnmount(() => {
           </div>
 
           <div v-if="buscando && !vacio" class="barra-buscar" role="search">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="m20 20-4.5-4.5" /></svg>
-            <input
-              ref="campoBuscar"
-              v-model="textoBuscar"
-              type="search"
-              autocomplete="off"
-              spellcheck="false"
-              placeholder="Buscar en todo lo que llegó"
-              aria-label="Buscar en la consola"
-              title="Un texto, o una expresión regular entre barras, como /error \d+/"
-              :aria-invalid="!!busqueda.error"
-              @keydown="teclaBuscar"
-            />
-            <span class="cuenta" :class="{ mal: busqueda.error }" :title="busqueda.error || undefined" aria-live="polite">{{ cuentaBusqueda }}</span>
-            <button class="boton boton-sec boton-mini" type="button" :disabled="!textoBuscar || !busqueda.total" title="Anterior (Shift+Enter)" aria-label="Anterior" @click="irA(-1)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
-            </button>
-            <button class="boton boton-sec boton-mini" type="button" :disabled="!textoBuscar || !busqueda.total" title="Siguiente (Enter)" aria-label="Siguiente" @click="irA(1)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-            </button>
-            <button
-              class="boton boton-sec boton-mini aa"
-              type="button"
-              :aria-pressed="distinguir"
-              :title="distinguir ? 'Distingue mayúsculas de minúsculas' : 'No distingue mayúsculas de minúsculas'"
-              aria-label="Distinguir mayúsculas"
-              @click="distinguir = !distinguir"
-            >
-              Aa
-            </button>
-            <Interruptor v-model="filtrar" class="chico" texto="Solo esas líneas" titulo="Muestra solo las líneas que tienen lo buscado" :desactivado="!textoBuscar" />
+            <div class="buscar-texto">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="m20 20-4.5-4.5" /></svg>
+              <input
+                ref="campoBuscar"
+                v-model="textoBuscar"
+                type="search"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="Buscar en todo lo que llegó"
+                aria-label="Buscar en la consola"
+                title="Un texto, o una expresión regular entre barras, como /error \d+/"
+                :aria-invalid="!!busqueda.error"
+                @keydown="teclaBuscar"
+              />
+              <span class="cuenta" :class="{ mal: busqueda.error }" :title="busqueda.error || undefined" aria-live="polite">{{ cuentaBusqueda }}</span>
+              <button class="boton boton-sec boton-mini" type="button" :disabled="!textoBuscar || !busqueda.total" title="Anterior (Shift+Enter)" aria-label="Anterior" @click="irA(-1)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
+              </button>
+              <button class="boton boton-sec boton-mini" type="button" :disabled="!textoBuscar || !busqueda.total" title="Siguiente (Enter)" aria-label="Siguiente" @click="irA(1)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+              </button>
+              <button
+                class="boton boton-sec boton-mini aa"
+                type="button"
+                :aria-pressed="distinguir"
+                :title="distinguir ? 'Distingue mayúsculas de minúsculas' : 'No distingue mayúsculas de minúsculas'"
+                aria-label="Distinguir mayúsculas"
+                @click="distinguir = !distinguir"
+              >
+                Aa
+              </button>
+              <Interruptor v-model="filtrar" class="chico" texto="Solo esas líneas" titulo="Muestra solo las líneas que tienen lo buscado" :desactivado="!textoBuscar" />
+            </div>
+            <div class="ir-hora">
+              <label for="hora-ir">Ir a</label>
+              <input id="hora-ir" v-model="horaIr" type="time" step="1" title="La hora a la que llegó lo que querés ver" @keydown.enter.prevent="irAHora" />
+              <button class="boton boton-sec boton-mini" type="button" :disabled="!horaIr" title="Va a lo primero que llegó a esa hora (Enter)" aria-label="Ir a esa hora" @click="irAHora">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+              </button>
+              <span v-if="avisoHora" class="aviso-hora" role="status">{{ avisoHora }}</span>
+            </div>
             <button class="cerrar" type="button" title="Cerrar la búsqueda (Esc)" aria-label="Cerrar la búsqueda" @click="cerrarBusqueda">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
             </button>

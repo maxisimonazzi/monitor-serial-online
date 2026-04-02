@@ -197,7 +197,8 @@ button, input, select { font: inherit; color: inherit; }
 
 /* ---------- Consola ---------- */
 .columna-consola { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 14px; min-height: 0; }
-.consola { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr) auto; }
+/* Las barras se acomodan al ancho de la consola, no al de la pantalla */
+.consola { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr) auto; container: consola / inline-size; }
 .consola > .barra-consola { grid-row: 1; }
 .consola > .barra-tramas { grid-row: 2; }
 .consola > .barra-buscar { grid-row: 3; }
@@ -241,17 +242,21 @@ button, input, select { font: inherit; color: inherit; }
 .gps tbody th { padding-right: 18px; color: var(--a7); font: 600 0.8125rem var(--mono); font-variation-settings: 'wdth' 92; }
 .gps td { color: var(--silk); font-family: var(--mono); font-variation-settings: 'wdth' 87.5; }
 
-/* Buscar: aparece abajo de la barra, como el buscador de un navegador */
+/* Buscar: aparece abajo de la barra, como el buscador de un navegador. A la derecha, ir a una hora */
 .barra-buscar {
-  display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 22px;
+  display: flex; align-items: center; gap: 8px 18px; padding: 8px 12px 8px 22px;
   border-bottom: 1px solid var(--silk-faint); background: var(--mask-2);
 }
-.barra-buscar > svg { flex: none; width: 16px; height: 16px; color: var(--silk-3); }
+.buscar-texto, .ir-hora { display: flex; align-items: center; gap: 8px 10px; min-width: 0; }
+.buscar-texto { flex: 1; }
+.ir-hora { flex: none; }
+.buscar-texto > svg { flex: none; width: 16px; height: 16px; color: var(--silk-3); }
 .barra-buscar input {
-  flex: 1; min-width: 0; max-width: 420px; min-height: 36px; padding: 0 10px;
+  min-height: 36px; padding: 0 10px;
   border: 1px solid color-mix(in srgb, var(--silk) 32%, transparent); border-radius: var(--r);
   background: var(--mask); color: var(--silk); font: 500 0.95rem var(--mono); font-variation-settings: 'wdth' 92;
 }
+.barra-buscar input[type='search'] { flex: 1 1 12em; min-width: 0; max-width: 420px; }
 .barra-buscar input::placeholder { color: var(--silk-3); font-family: var(--font); }
 .barra-buscar input:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 25%, transparent); }
 .barra-buscar input[aria-invalid='true'] { border-color: var(--error); }
@@ -260,6 +265,16 @@ button, input, select { font: inherit; color: inherit; }
 .barra-buscar .boton-mini { padding: 0 8px; }
 .barra-buscar .aa { min-width: 34px; font-weight: 650; letter-spacing: .02em; }
 .barra-buscar .aa[aria-pressed='true'] { border-color: var(--gold); background: color-mix(in srgb, var(--gold) 12%, transparent); }
+.ir-hora { color: var(--silk-3); font-size: 0.95rem; white-space: nowrap; }
+.ir-hora input { width: auto; padding: 0 6px 0 8px; font-variant-numeric: tabular-nums; }
+.aviso-hora { color: var(--silk-2); font-size: 0.8125rem; }
+/* Si no entra en un renglón: lo de buscar con la cruz arriba, y la hora abajo */
+@container consola (max-width: 960px) {
+  .barra-buscar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+  .barra-buscar .cerrar { grid-column: 2; grid-row: 1; margin-top: 2px; }
+  .buscar-texto, .ir-hora { flex-wrap: wrap; }
+  .ir-hora { grid-column: 1; }
+}
 .cerrar {
   display: grid; place-items: center; flex: none; width: 32px; height: 32px; margin-left: auto;
   border: 1px solid transparent; border-radius: var(--r); background: transparent; color: var(--silk-3); cursor: pointer;

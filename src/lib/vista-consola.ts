@@ -13,7 +13,7 @@
 // descarta lo viejo.
 
 import type { Busqueda } from './busqueda.ts';
-import { filaHex, horaDelta, horaReloj, posicionHex } from './formato.ts';
+import { filaHex, horaDelta, horaReloj, momentoDeHora, posicionHex } from './formato.ts';
 import { IndiceFilas } from './indice-filas.ts';
 import { claseDeEstilo, PROTO_BIEN, PROTO_MAL, PROTO_TIPO, type Visible } from './limpieza.ts';
 import { decodificar, type Trama } from './modbus.ts';
@@ -253,7 +253,7 @@ export class VistaConsola {
     this.pedirDibujo();
   }
 
-  /** La línea a la que se fue (una coincidencia o un marcador), o -1. */
+  /** La línea a la que se fue (una coincidencia, un marcador o una hora), o -1. */
   get lineaActual(): number {
     return this.actual;
   }
@@ -271,6 +271,26 @@ export class VistaConsola {
     return true;
   }
 
+  /**
+   * Va a la primera línea que llegó a esa hora del día o después. Si es antes de lo primero que llegó o
+   * después de lo último, va a la punta que corresponde y lo dice.
+   */
+  irAHora(msDelDia: number): 'bien' | 'antes' | 'despues' | 'nada' {
+    const reg = this.registro;
+    if (reg.n === 0) return 'nada';
+    const ultima = reg.n - 1;
+    const momento = momentoDeHora(msDelDia, reg.t[0], reg.t[ultima]);
+    if (momento < reg.t[0]) {
+      this.ir(0);
+      return 'antes';
+    }
+    if (momento > reg.t[ultima]) {
+      this.ir(ultima);
+      return 'despues';
+    }
+    this.ir(reg.primeraDesde(momento));
+    return 'bien';
+  }
 
   private ir(k: number): void {
     this.actual = k;

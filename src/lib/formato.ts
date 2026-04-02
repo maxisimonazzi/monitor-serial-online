@@ -12,6 +12,28 @@ export function horaReloj(t: number): string {
   return `${dos(d.getHours())}:${dos(d.getMinutes())}:${dos(d.getSeconds())}.${tres(d.getMilliseconds())}`;
 }
 
+/** "14:03", "14:03:21" o "14:03:21.5" a milisegundos desde la medianoche; NaN si no es una hora. */
+export function leerHora(texto: string): number {
+  const m = /^\s*(\d{1,2}):(\d{2})(?::(\d{2})(?:[.,](\d{1,3}))?)?\s*$/.exec(texto);
+  if (!m) return NaN;
+  const [h, min, s] = [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)];
+  if (h > 23 || min > 59 || s > 59) return NaN;
+  return ((h * 60 + min) * 60 + s) * 1000 + Number((m[4] ?? '').padEnd(3, '0'));
+}
+
+const DIA = 24 * 60 * 60 * 1000;
+
+/**
+ * El momento de una hora del día en lo que se guardó (de `desde` a `hasta`): el día de lo primero que
+ * llegó o, si la sesión pasó la medianoche y esa hora ya había pasado, el día siguiente.
+ */
+export function momentoDeHora(msDelDia: number, desde: number, hasta: number): number {
+  const d = new Date(desde);
+  let momento = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() + msDelDia;
+  while (momento < desde && momento + DIA <= hasta) momento += DIA;
+  return momento;
+}
+
 /** Tiempo desde la línea anterior, en segundos con milésimas: +0,501 */
 export function horaDelta(ms: number): string {
   const total = Math.max(0, Math.round(ms));

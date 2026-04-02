@@ -539,7 +539,7 @@ export class Monitor {
     tarea.empezar();
   }
 
-  // ---------- Búsqueda y marcadores ----------
+  // ---------- Búsqueda, horas y marcadores ----------
 
   buscar(texto: string, distinguir: boolean): void {
     this.consola?.ponerBusqueda(texto, distinguir);
@@ -558,6 +558,11 @@ export class Monitor {
     const b = this.busqueda;
     const linea = this.consola?.lineaActual ?? -1;
     return { total: b.total, actual: linea >= 0 && b.coincide[linea] ? b.numero(linea) : 0, alDia: b.alDia, error: b.error };
+  }
+
+  /** Va a la primera línea que llegó a esa hora del día (en milisegundos desde la medianoche). */
+  irAHora(msDelDia: number): 'bien' | 'antes' | 'despues' | 'nada' {
+    return this.consola?.irAHora(msDelDia) ?? 'nada';
   }
 
   irAMarcador(paso: 1 | -1): boolean {

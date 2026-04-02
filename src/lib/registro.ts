@@ -394,6 +394,18 @@ export class Registro {
     return v;
   }
 
+  /** La primera línea que llegó en ese momento o después (n si ninguna). */
+  primeraDesde(momento: number): number {
+    let bajo = 0;
+    let alto = this.n;
+    while (bajo < alto) {
+      const medio = (bajo + alto) >> 1;
+      if (this.t[medio] < momento) bajo = medio + 1;
+      else alto = medio;
+    }
+    return bajo;
+  }
+
   bytesDe(k: number): Uint8Array {
     return this.tiraDe(k).ver(this.inicio[k], this.largo[k]);
   }
