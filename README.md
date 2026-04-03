@@ -19,14 +19,14 @@ Está pensado para trabajar con microcontroladores: sigue el ritmo a 921600 baud
 
 | | Para qué sirve |
 |---|---|
-| **Consola** | Muestra lo que llega en texto, en hex o como gráfico de los números, con la hora de cada línea. Respeta los colores ANSI y el retroceso de la terminal. Guarda hasta un millón de líneas sin trabarse. |
-| **Búsqueda** | Busca en todo lo recibido, no solo en lo que se ve, y puede dejar en la consola solo las líneas que coinciden. |
+| **Consola** | Muestra lo que llega en texto, en hex o como gráfico de los números, con la hora de cada línea. Respeta los colores ANSI y el retroceso de la terminal, y en modo Terminal el CR reescribe el renglón, como en las barras de progreso. Guarda hasta un millón de líneas sin trabarse. |
+| **Búsqueda** | Busca un texto o una expresión regular en todo lo recibido y puede dejar solo las líneas que coinciden. Las líneas importantes se marcan con un clic, y se puede saltar a una hora. |
 | **Envío** | Texto, texto con escapes (`\r`, `\n`, `\xFF`) o bytes en hex, con fin de línea a elección e historial. En hex agrega la suma de control al final (CRC-16, CRC-8, suma o XOR). En modo Teclas cada tecla sale en el momento, para un REPL o un menú. |
 | **Automatización** | Comandos guardados que salen con un clic o se repiten cada tantos milisegundos, secuencias que mandan y esperan respuesta, y reglas que pintan la línea, pausan la consola o le contestan a la placa cuando llega un texto o una expresión regular. |
 | **Protocolos** | Corta lo que llega por silencio o por largo fijo y lee los bytes como enteros o float32. Decodifica Modbus RTU y arma los pedidos con su CRC. En NMEA revisa el checksum y muestra la hora, la posición y la velocidad del GPS. |
 | **Puerto y placa** | DTR, RTS y break a mano, reset de Arduino y ESP32 de un clic, perfiles con la configuración de cada placa y reconexión sola cuando la placa se reinicia o se vuelve a enchufar. |
 | **Archivos** | Exporta a `.txt` con la hora de cada línea, graba en un archivo mientras llega y baja el gráfico en CSV o PNG. |
-| **App** | Se instala desde el navegador y anda sin internet. |
+| **App** | Se instala desde el navegador y anda sin internet. En pantallas chicas la consola se reacomoda, y en las táctiles el modo Teclas suma Esc, Tab y las flechas. |
 
 ## Cómo usarlo
 
@@ -39,7 +39,7 @@ npm install
 npm run dev
 ```
 
-- **Sin placa:** abrí `http://localhost:4321/?simular` y el puerto se cambia por una placa simulada, un ESP32 que controla un horno y contesta algunos comandos. Hay otras: `?simular=modbus` es un esclavo Modbus RTU, `?simular=gps` un GPS y `?simular=binario` un sensor que manda tramas binarias. Con `?simular=rapido` manda unos 90 kB/s, para probar la carga. El simulador solo existe en desarrollo.
+- **Sin placa:** abrí `http://localhost:4321/?simular` y el puerto se cambia por una placa simulada, un ESP32 que controla un horno y contesta algunos comandos. Hay otras: `?simular=modbus` es un esclavo Modbus RTU, `?simular=gps` un GPS, `?simular=binario` un sensor que manda tramas binarias y `?simular=terminal` una placa que reescribe el renglón con CR. Con `?simular=rapido` manda unos 90 kB/s, para probar la carga. El simulador solo existe en desarrollo.
 - **Para publicarlo:** `npm run build` deja el sitio estático en `dist/`. Con `BASE_PATH=/carpeta` se compila para una subcarpeta.
 - **Con Docker:** copiá `.env.example` a `.env` y corré `docker compose up -d --build`. El sitio queda en `http://127.0.0.1:8084`, servido por nginx. Fuera de `localhost` Web Serial pide HTTPS, así que para usarlo desde otra máquina hace falta un proxy con HTTPS adelante.
 
