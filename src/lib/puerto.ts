@@ -35,6 +35,13 @@ const RECUPERABLES = new Set(['BreakError', 'FramingError', 'ParityError', 'Buff
 /** Lo que guarda el navegador entre lecturas: con velocidades altas conviene que sobre. */
 const BUFFER = 256 * 1024;
 
+/** Los puertos que tiene abiertos el monitor, en cualquiera de sus pestañas: otra no los puede abrir. */
+const enUso = new Set<SerialPort>();
+
+export function puertoEnUso(port: SerialPort): boolean {
+  return enUso.has(port);
+}
+
 /** Hora en milisegundos, con decimales y sin saltos si el reloj de la compu se corrige. */
 export function ahora(): number {
   return performance.timeOrigin + performance.now();
@@ -82,6 +89,7 @@ export class Puerto {
   }
 
   async abrir(port: SerialPort, op: Opciones, senales: Senales): Promise<void> {
+    if (enUso.has(port)) throw new DOMException('Ese puerto ya está abierto en otra pestaña del monitor', 'EnUsoError');
     this.port = port;
     this.flujo = op.flujo;
     this.lectura = null;
@@ -95,6 +103,7 @@ export class Puerto {
     });
     this.abierto = true;
     this.cerrando = false;
+    enUso.add(port);
     // DTR y RTS quedan como los dejó elegidos el usuario. Algunos adaptadores no los manejan: no es grave.
     await this.senales(senales).catch(() => {});
   }
@@ -119,6 +128,7 @@ export class Puerto {
     } catch {
       // ya estaba cerrado
     }
+    enUso.delete(this.port);
     this.abierto = false;
     this.lectura = null;
   }
@@ -207,6 +217,7 @@ export class Puerto {
     if (this.cerrando) return;
     // Se perdió el puerto sin que lo cerráramos
     this.abierto = false;
+    enUso.delete(port);
     try {
       await port.close();
     } catch {

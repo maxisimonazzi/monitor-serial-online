@@ -1,12 +1,18 @@
+<script lang="ts">
+import { Historial } from '../lib/envio.ts';
+/** Lo que se mandó, uno para todas las pestañas: así ↑ trae lo último que se mandó a cualquier placa. */
+let historialCompartido: Historial | null = null;
+</script>
+
 <script setup lang="ts">
 // La barra de abajo: lo que se le manda a la placa. Texto, texto con escapes, bytes en hex (con su suma
 // de control, si se elige una), tecla por tecla (para el REPL de MicroPython y los menús que esperan
 // una tecla) o, cortando en tramas Modbus, un pedido armado con sus campos. Tecla por tecla, en un
 // celular aparecen las teclas que su teclado no tiene (Esc, Tab, las flechas).
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, useId, watch } from 'vue';
 import { guardar, leer, revisarHistorial, type ModoEnvio } from '../lib/ajustes.ts';
 import { bytesDeSuma, SUMAS, type Suma } from '../lib/crc.ts';
-import { FINES, FORMATOS, Historial, leerHex, prepararEnvio, textoHex, type Fin } from '../lib/envio.ts';
+import { FINES, FORMATOS, leerHex, prepararEnvio, textoHex, type Fin } from '../lib/envio.ts';
 import { armarPedido, type Pedido } from '../lib/modbus.ts';
 import { bytesDePegado, bytesDeTecla } from '../lib/teclas.ts';
 import CamposModbus from './CamposModbus.vue';
@@ -20,6 +26,7 @@ const suma = defineModel<Suma>('suma', { required: true });
 const eco = defineModel<boolean>('eco', { required: true });
 const pedido = defineModel<Pedido>('pedido', { required: true });
 const emit = defineEmits<{ enviar: [bytes: Uint8Array, eco: boolean] }>();
+const uid = useId();
 
 const MODOS_BASE: { valor: ModoEnvio; texto: string; titulo: string }[] = [
   ...(Object.keys(FORMATOS) as (keyof typeof FORMATOS)[]).map((valor) => ({ valor, ...FORMATOS[valor] })),
@@ -69,7 +76,7 @@ const ayuda = computed(() => {
 });
 
 onMounted(() => {
-  historial = new Historial(leer('historial', revisarHistorial));
+  historial = historialCompartido ??= new Historial(leer('historial', revisarHistorial));
 });
 
 // En modo Teclas el campo queda vacío: lo que se escribe se va en el momento
@@ -160,10 +167,10 @@ defineExpose({ enfocar: () => campo.value?.focus() });
           <span class="crc">{{ textoHex(armado.bytes.subarray(-2)) }}</span>
         </span>
       </CamposModbus>
-      <label v-if="!modbus" class="solo-lector" for="mensaje">Mensaje para enviar</label>
+      <label v-if="!modbus" class="solo-lector" :for="`${uid}-mensaje`">Mensaje para enviar</label>
       <input
         v-if="!modbus"
-        id="mensaje"
+        :id="`${uid}-mensaje`"
         ref="campo"
         v-model="mensaje"
         autocomplete="off"
@@ -176,17 +183,17 @@ defineExpose({ enfocar: () => campo.value?.focus() });
         :placeholder="ayuda"
         :title="teclas ? 'Cada tecla va a la placa, también Tab y Esc. Shift+Tab sale del campo.' : undefined"
         :aria-invalid="!!problema"
-        :aria-describedby="problema ? 'problema-envio' : undefined"
+        :aria-describedby="problema ? `${uid}-problema` : undefined"
         @keydown="tecla"
         @input="alEscribir"
         @paste="pegar"
       />
-      <span v-if="problema && !modbus" id="problema-envio" class="problema" role="alert">{{ problema }}</span>
+      <span v-if="problema && !modbus" :id="`${uid}-problema`" class="problema" role="alert">{{ problema }}</span>
       <span v-else-if="vistaSuma" class="extra" :title="`${SUMAS[suma].texto} de lo escrito: va al final`">{{ vistaSuma }}</span>
     </div>
     <template v-if="modo === 'hex'">
-      <label class="rotulo" for="suma-envio">Suma</label>
-      <select id="suma-envio" v-model="suma" class="suma" :title="SUMAS[suma].titulo">
+      <label class="rotulo" :for="`${uid}-suma`">Suma</label>
+      <select :id="`${uid}-suma`" v-model="suma" class="suma" :title="SUMAS[suma].titulo">
         <option v-for="o in OPCIONES_SUMA" :key="o.valor" :value="o.valor">{{ o.texto }}</option>
       </select>
     </template>

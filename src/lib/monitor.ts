@@ -12,7 +12,7 @@ import { nombreArchivo } from './formato.ts';
 import { Grabador } from './grabador.ts';
 import { esTrama } from './modbus.ts';
 import { EstadoNmea } from './nmea.ts';
-import { ahora, hayWebSerial, Puerto, resumen, type Entradas, type Opciones, type Senales } from './puerto.ts';
+import { ahora, hayWebSerial, Puerto, puertoEnUso, resumen, type Entradas, type Opciones, type Senales } from './puerto.ts';
 import { Registro } from './registro.ts';
 import { Reglas, type Regla } from './reglas.ts';
 import { esperar, relojDelNavegador } from './reloj.ts';
@@ -50,6 +50,7 @@ const RESPUESTAS_POR_SEGUNDO = 5;
 
 function mensajeDeApertura(e: unknown): string {
   const nombre = (e as DOMException)?.name;
+  if (nombre === 'EnUsoError') return 'Ese puerto ya está abierto en otra pestaña del monitor';
   if (nombre === 'InvalidStateError') return 'El puerto ya está abierto en esta página';
   if (nombre === 'NetworkError' || nombre === 'NotReadableError') {
     return 'No se pudo abrir el puerto: puede que lo esté usando otro programa (el IDE de Arduino, otra pestaña)';
@@ -360,10 +361,12 @@ export class Monitor {
     try {
       const puertos = (await navigator.serial?.getPorts()) ?? [];
       // El mismo puerto si el navegador lo conserva; si no, uno con los mismos números USB
+      // (sin tocar los que tiene abiertos otra pestaña, aunque sean del mismo modelo)
       const anterior = this.puerto.elegido;
+      const libres = puertos.filter((p) => !puertoEnUso(p));
       const port =
-        puertos.find((p) => p === anterior) ??
-        puertos.find((p) => {
+        libres.find((p) => p === anterior) ??
+        libres.find((p) => {
           const i = p.getInfo();
           return i.usbVendorId === esperado.usbVendorId && i.usbProductId === esperado.usbProductId;
         });

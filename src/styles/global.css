@@ -51,7 +51,8 @@
 html, body { height: 100%; margin: 0; }
 body {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   overflow: hidden;            /* la parte de uso entra entera: solo scrollean la consola y la lista de comandos */
   background: var(--mask);
   color: var(--silk-2);
@@ -73,8 +74,60 @@ button, input, select { font: inherit; color: inherit; }
 .marca .ref { font: 500 0.75rem/1 var(--mono); font-variation-settings: 'wdth' 92; letter-spacing: .08em; color: var(--silk-3); }
 .bajada { margin: 0; color: var(--silk-3); font-size: 0.95rem; }
 
-/* La isla ocupa el resto: barra del puerto y zona de trabajo */
-.app { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+/* La isla es la página: la cabecera y el puerto de la pestaña elegida (su barra y su zona de trabajo) */
+/* Las columnas en minmax(0, 1fr): si no, la tira de pestañas (que se corre de costado) ensancharía la página */
+.monitor { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+.sesiones { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 0; }
+.app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+
+/* Una pestaña por puerto, apoyada en el borde de abajo de la cabecera, como un conector con su designador */
+@property --fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
+.pestanas-puertos {
+  display: flex; align-self: stretch; gap: 2px; min-width: 0;
+  margin-bottom: -1px;
+  overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+  --fade-size: 2.5rem;
+  scroll-padding-inline: var(--fade-size);
+}
+/* Si no entran, la tira se corre de costado y el borde que tiene más pestañas se esfuma. Sin animaciones
+   atadas al scroll no hay esfumado: la tira se corta en el borde y scrollea igual */
+@supports (animation-timeline: scroll()) {
+  .pestanas-puertos {
+    mask:
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to right, black, transparent) 0 0 / var(--fade-start) 100% no-repeat no-clip,
+      linear-gradient(to right, transparent, black) 100% 0 / var(--fade-end) 100% no-repeat no-clip;
+    animation: aparece-borde-inicio linear both, se-va-borde-fin linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+  }
+}
+@keyframes aparece-borde-inicio { to { --fade-start: var(--fade-size); } }
+@keyframes se-va-borde-fin { from { --fade-end: var(--fade-size); } }
+.pestana-puerto { position: relative; display: flex; flex: none; }
+.pestana-puerto [role='tab'] {
+  position: relative; display: inline-flex; align-items: center; gap: 8px; max-width: 16rem;
+  padding: 0 34px 0 12px; border: 0; border-bottom: 1px solid transparent; background: transparent;
+  color: var(--silk-3); font: 600 0.9375rem/1.2 var(--font); cursor: pointer; white-space: nowrap;
+}
+.pestana-puerto [role='tab'] .ref { flex: none; font: 500 0.75rem/1 var(--mono); font-variation-settings: 'wdth' 92; letter-spacing: .08em; color: var(--silk-3); }
+.pestana-puerto [role='tab'] .nombre { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pestana-puerto [role='tab'] .nuevas { flex: none; min-width: 4ch; color: var(--cu-lit); font: 500 0.75rem/1 var(--mono); font-variation-settings: 'wdth' 92; }
+.pestana-puerto [role='tab']:hover { color: var(--silk); }
+.pestana-puerto [role='tab'][aria-selected='true'] { background: var(--mask-2); color: var(--silk); }
+/* La elegida: fondo de la barra de abajo (se pega a ella) y una línea oro que no ocupa lugar */
+.pestana-puerto [role='tab'][aria-selected='true']::after { content: ""; position: absolute; inset: auto 0 0; border-bottom: 2px solid var(--gold); }
+.pestana-puerto [role='tab']:focus-visible { outline-offset: -3px; }
+.pestana-puerto .cerrar {
+  position: absolute; top: 50%; right: 6px; translate: 0 -50%;
+  display: grid; place-items: center; width: 24px; height: 24px; padding: 0;
+  border: 1px solid transparent; border-radius: var(--r); background: transparent; color: var(--silk-3); cursor: pointer;
+}
+.pestana-puerto .cerrar:hover { border-color: var(--silk-line); color: var(--silk); }
+.pestana-puerto .cerrar svg { width: 14px; height: 14px; }
+.otro-puerto svg { width: 16px; height: 16px; }
+.monitor:not(.varias) .otro-puerto { margin-left: auto; }
 
 /* ---------- Barra del puerto ---------- */
 .puerto {
@@ -588,11 +641,13 @@ button, input, select { font: inherit; color: inherit; }
 /* Pestañas del panel de la derecha */
 .pestanas { justify-content: flex-start; gap: 2px; padding: 8px 12px 0 14px; }
 .pestanas button {
-  min-height: 40px; padding: 0 10px; border: 0; background: transparent;
+  position: relative; min-height: 40px; padding: 0 10px; border: 0; background: transparent;
   color: var(--silk-3); font: 650 1rem/1.3 var(--font); cursor: pointer;
 }
 .pestanas button:hover { color: var(--silk); }
-.pestanas button[aria-selected='true'] { color: var(--silk); box-shadow: inset 0 -2px 0 var(--gold); }
+.pestanas button[aria-selected='true'] { color: var(--silk); }
+/* Con un borde y no una sombra: en los colores forzados de Windows la sombra desaparece */
+.pestanas button[aria-selected='true']::after { content: ""; position: absolute; inset: auto 0 0; border-bottom: 2px solid var(--gold); }
 .pestanas button:focus-visible { outline-offset: -3px; }
 .pestanas button .led { margin-left: 4px; vertical-align: 2px; }
 
@@ -615,6 +670,10 @@ button, input, select { font: inherit; color: inherit; }
 .colores .color[aria-pressed='true'] { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
 .colores .ninguno::after { content: ""; position: absolute; top: 50%; left: 5px; right: 5px; height: 1px; background: var(--silk-3); transform: rotate(-45deg); }
 .etiqueta.en-uso { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 45%, transparent); }
+/* En una pestaña vacía: los perfiles a mano, para arrancar con la placa que corresponde */
+.perfiles-rapidos { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 0; }
+.perfiles-rapidos .nota { margin: 0; }
+.perfiles-rapidos .boton[aria-pressed='true'] { border-color: var(--gold); color: var(--gold-hi); }
 .lista-vacia code { color: var(--silk-2); font: 500 0.8125rem var(--mono); }
 
 .editor { display: grid; gap: 10px; padding: 12px 16px 14px 22px; background: var(--mask-3); border-bottom: 1px solid var(--silk-faint); }
@@ -666,8 +725,9 @@ button, input, select { font: inherit; color: inherit; }
 @media (max-width: 1080px) {
   /* Ya no hay alto fijo: cada parte mide lo que necesita y la página scrollea */
   html, body { height: auto; }
-  body { overflow: auto; grid-template-rows: auto auto; min-height: 100dvh; }
-  .app { grid-template-rows: auto auto; }
+  body { overflow: auto; grid-template-rows: auto; min-height: 100dvh; }
+  .monitor, .app { grid-template-rows: auto auto; }
+  .sesiones { grid-template-rows: auto; }
   .trabajo { grid-template-columns: minmax(0, 1fr); min-height: auto; }
   .columna-consola { grid-template-rows: minmax(440px, 70vh) auto; min-height: auto; }
   .lateral { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); grid-template-rows: none; align-items: start; min-height: auto; }
@@ -680,6 +740,12 @@ button, input, select { font: inherit; color: inherit; }
 /* Un celular: la barra de la consola deja la vista y buscar (lo demás va en "⋯") y la letra achica */
 @media (max-width: 640px) {
   .solo-ancho { display: none !important; }
+  /* Con varios puertos, las pestañas van en su propio renglón, abajo de la marca */
+  .monitor.varias .cabecera { flex-wrap: wrap; height: auto; padding: 0 12px; gap: 0 10px; }
+  .monitor.varias .marca { min-height: 48px; }
+  .monitor.varias .pestanas-puertos { order: 5; flex: 1 0 100%; min-height: 44px; margin-left: -12px; margin-right: -12px; padding-left: 4px; }
+  .monitor.varias .otro-puerto { margin-left: auto; }
+  .cabecera { padding: 0 12px; }
   .puerto, .trabajo { padding-left: 12px; padding-right: 12px; }
   .barra-consola { gap: 8px; padding: 10px 10px 10px 14px; }
   .barra-tramas, .barra-buscar { padding-left: 14px; padding-right: 10px; }

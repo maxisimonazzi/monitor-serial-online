@@ -85,6 +85,21 @@ export const AJUSTES_INICIALES: Ajustes = {
   modbus: PEDIDO_INICIAL,
 };
 
+/** Cuántos puertos se pueden tener abiertos a la vez, cada uno en su pestaña. */
+export const MAXIMO_SESIONES = 6;
+
+/** Una pestaña, como queda guardada: sus ajustes y el perfil que se cargó en ella. */
+export interface SesionGuardada {
+  ajustes: Ajustes;
+  perfil: string;
+}
+
+export interface Sesiones {
+  lista: SesionGuardada[];
+  /** Cuál estaba al frente. */
+  activa: number;
+}
+
 export const COMANDOS_DE_EJEMPLO: Comando[] = [
   { id: 'ejemplo-1', nombre: 'Prueba AT', texto: 'AT', fin: 'crlf', formato: 'texto', suma: 'ninguna', cada: 0 },
   { id: 'ejemplo-2', nombre: 'Ayuda', texto: 'help', fin: 'lf', formato: 'texto', suma: 'ninguna', cada: 0 },
@@ -156,6 +171,17 @@ export function revisarAjustes(x: unknown): Ajustes {
     tramas: revisarTramas(a.tramas),
     modbus: revisarPedido(a.modbus),
   };
+}
+
+/** Las pestañas guardadas, o null si no hay (la primera vez, o si venían rotas). */
+export function revisarSesiones(x: unknown): Sesiones | null {
+  const s = objeto(x);
+  if (!Array.isArray(s.lista) || !s.lista.length) return null;
+  const lista = s.lista.slice(0, MAXIMO_SESIONES).map((g) => {
+    const o = objeto(g);
+    return { ajustes: revisarAjustes(o.ajustes), perfil: typeof o.perfil === 'string' ? o.perfil : '' };
+  });
+  return { lista, activa: enteroEntre(s.activa, 0, lista.length - 1, 0) };
 }
 
 function revisarTramas(x: unknown): Tramas {
