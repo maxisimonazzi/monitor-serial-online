@@ -160,7 +160,7 @@ export function revisarAjustes(x: unknown): Ajustes {
     },
     senales: { dtr: booleano(se.dtr, ini.senales.dtr), rts: booleano(se.rts, ini.senales.rts) },
     reset: uno(a.reset, ['arduino', 'esp32'] as const, ini.reset),
-    vista: uno(a.vista, ['texto', 'hex', 'grafico'] as const, ini.vista),
+    vista: uno(a.vista, ['texto', 'hex', 'bin', 'grafico'] as const, ini.vista),
     hora: uno(a.hora, ['no', 'reloj', 'delta'] as const, ini.hora),
     fin: uno(a.fin, FINES_VALIDOS, ini.fin),
     envio: uno(a.envio, MODOS_ENVIO, ini.envio),

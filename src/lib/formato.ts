@@ -71,6 +71,7 @@ export function tamano(bytes: number): string {
 }
 
 const HEX = Array.from({ length: 256 }, (_, b) => b.toString(16).toUpperCase().padStart(2, '0'));
+const BIN = Array.from({ length: 256 }, (_, b) => b.toString(2).padStart(8, '0'));
 
 /** Una fila de la vista hex: los bytes separados por espacio (con un espacio más a la mitad) y su ASCII. */
 export function filaHex(bytes: Uint8Array, porFila: number, separar = true): { hex: string; ascii: string } {
@@ -84,6 +85,19 @@ export function filaHex(bytes: Uint8Array, porFila: number, separar = true): { h
     ascii += b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : '·';
   }
   return { hex, ascii };
+}
+
+/** Una fila de la vista binaria: cada byte en sus 8 bits (el más significativo primero) y como letra. */
+export function filaBin(bytes: Uint8Array): { bits: string; ascii: string } {
+  let bits = '';
+  let ascii = '';
+  for (let i = 0; i < bytes.length; i++) {
+    if (i > 0) bits += ' ';
+    const b = bytes[i];
+    bits += BIN[b];
+    ascii += b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : '·';
+  }
+  return { bits, ascii };
 }
 
 /** Posición en el flujo recibido, en hex de al menos 6 cifras */

@@ -4,8 +4,9 @@
 // pantalla mide siempre lo mismo y se puede saber qué hay en cualquier altura sin medir nada.
 //
 // Encima de eso: los colores de la terminal, lo buscado resaltado, las líneas que pintan las reglas y,
-// si se filtra, solo las líneas con lo buscado (las demás ocupan cero filas en el índice). En hex, la
-// columna de la derecha muestra los bytes como texto, como números o, con Modbus, lo que dice cada trama.
+// si se filtra, solo las líneas con lo buscado (las demás ocupan cero filas en el índice). En hex (y en
+// binario, que muestra los 8 bits de cada byte) la columna de la derecha muestra los bytes como texto,
+// como números o, con Modbus, lo que dice cada trama.
 //
 // Con el CR que vuelve al principio, en texto las líneas que se pisaron también ocupan cero filas y la
 // última de cada renglón muestra lo que quedó escrito. Los marcadores se ponen tocando el margen de la
@@ -13,16 +14,17 @@
 // descarta lo viejo.
 
 import type { Busqueda } from './busqueda.ts';
-import { filaHex, horaCorta, horaDelta, horaReloj, momentoDeHora, posicionHex } from './formato.ts';
+import { filaBin, filaHex, horaCorta, horaDelta, horaReloj, momentoDeHora, posicionHex } from './formato.ts';
 import { IndiceFilas } from './indice-filas.ts';
 import { claseDeEstilo, PROTO_BIEN, PROTO_MAL, PROTO_TIPO, type Visible } from './limpieza.ts';
 import { decodificar, type Trama } from './modbus.ts';
 import { revisarSentencia } from './nmea.ts';
-import { anchoColumna, numeros, type LeerComo, type Orden } from './numeros.ts';
+import { anchoColumna, numeros, TAMANO, type LeerComo, type Orden } from './numeros.ts';
 import { AVISO, RX, TX, type Registro } from './registro.ts';
 import type { Reglas } from './reglas.ts';
 
-export type Modo = 'texto' | 'hex';
+/** Texto, o los bytes en hex o en binario (las dos vistas de bytes comparten columnas). */
+export type Modo = 'texto' | 'hex' | 'bin';
 export type Hora = 'no' | 'reloj' | 'delta';
 /** Lo que muestra la columna de la derecha en hex: los bytes leídos de una forma, o la trama Modbus. */
 export type Derecha = LeerComo | 'modbus';
@@ -169,7 +171,7 @@ export class VistaConsola {
     if (modo === this.modo) return;
     const arriba = this.lineaArriba();
     this.modo = modo;
-    this.caja.classList.toggle('modo-hex', modo === 'hex');
+    this.caja.classList.toggle('modo-hex', modo !== 'texto');
     this.remedir(false);
     this.irALinea(arriba);
   }
@@ -447,13 +449,28 @@ export class VistaConsola {
     const disponible = util - (columnaHora + 2) * letra;
     const columnas = Math.max(8, Math.floor((disponible - 1) / letra));
     // En hex: posición (9 letras), los bytes (3 por byte y 3 de márgenes) y lo de la derecha. Si no entran
-    // 16 bytes van 8 y, si tampoco, se saca la posición y el espacio de más de la mitad.
+    // 16 bytes van 8 y, si tampoco, se saca la posición y el espacio de más de la mitad. En binario cada
+    // byte ocupa 9 letras: van 8, 4 o 2 por fila (nunca menos que lo que ocupa cada número de la derecha).
     const letras = disponible / letra;
-    const derecha = this.derecha === 'modbus' ? ANCHO_MODBUS : anchoColumna(this.derecha, 16);
-    const porFila = letras >= 9 + 51 + derecha ? 16 : 8;
-    const posicion = porFila === 16 || letras >= 9 + 27 + anchoColumna(this.derecha === 'modbus' ? 'ascii' : this.derecha, 8) ? 9 : 0;
+    const bin = this.modo === 'bin';
+    const porByte = bin ? 9 : 3;
+    const margenes = bin ? 2 : 3;
+    const minimo = this.derecha === 'modbus' ? 1 : TAMANO[this.derecha];
+    const tamanos = (bin ? [8, 4, 2] : [16, 8]).filter((n, i) => i === 0 || n >= minimo);
+    let porFila = tamanos[tamanos.length - 1];
+    let posicion = 0;
+    for (let i = 0; i < tamanos.length; i++) {
+      const n = tamanos[i];
+      // Lo que dice una trama Modbus se acomoda en lo que quede, salvo con la fila más larga
+      const derecha = this.derecha === 'modbus' ? (i === 0 ? ANCHO_MODBUS : n) : anchoColumna(this.derecha, n);
+      if (letras >= 9 + n * porByte + margenes + derecha) {
+        porFila = n;
+        posicion = 9;
+        break;
+      }
+    }
     this.conPosicion = posicion > 0;
-    const bytes = porFila * 3 + (posicion ? 3 : 0);
+    const bytes = porFila * porByte + (posicion ? margenes : 0);
     this.anchoDerecha = Math.max(8, Math.floor(letras) - posicion - bytes);
     estilo.setProperty('--c-pos', `${posicion * letra}px`);
     estilo.setProperty('--c-bytes', `${bytes * letra}px`);
@@ -628,7 +645,7 @@ export class VistaConsola {
     }
     let derecha: string[] | null = null;
     let extra = '';
-    if (this.modo === 'hex' && this.derecha === 'modbus' && tipo <= TX) {
+    if (this.modo !== 'texto' && this.derecha === 'modbus' && tipo <= TX) {
       const trama = decodificar(reg.bytesDe(k), this.tramaAnterior(k));
       derecha = envolver(trama.texto, this.anchoDerecha);
       if (!trama.crcBien || !trama.clase) extra = ' mal';
@@ -675,7 +692,8 @@ export class VistaConsola {
       return;
     }
     const bytes = reg.bytesDe(k).subarray(j * this.porFila, (j + 1) * this.porFila);
-    const { hex, ascii } = filaHex(bytes, this.porFila, this.conPosicion);
+    const bits = this.modo === 'bin' ? filaBin(bytes) : null;
+    const { hex, ascii } = bits ? { hex: bits.bits, ascii: bits.ascii } : filaHex(bytes, this.porFila, this.conPosicion);
     const posicion =
       tipo === RX ? posicionHex(reg.rxDescartados + reg.inicio[k] + j * this.porFila) : j === 0 ? 'enviado' : '';
     let derecha = ascii;

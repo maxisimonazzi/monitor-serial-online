@@ -29,6 +29,7 @@ import { COMUN, sesionesGuardadas, type SesionVista } from './comun.ts';
 const VISTAS: { valor: Vista; texto: string }[] = [
   { valor: 'texto', texto: 'Texto' },
   { valor: 'hex', texto: 'Hex' },
+  { valor: 'bin', texto: 'Bin' },
   { valor: 'grafico', texto: 'Gráfico' },
 ];
 const HORAS: { valor: Hora; texto: string; titulo: string }[] = [
@@ -124,8 +125,12 @@ const hayEnCurso = computed(() => Object.keys(enCurso.value).length > 0);
 const vacio = computed(() => !hayDatos.value && !conectado.value && !esperando.value);
 /** Se corta en tramas binarias: la consola cuenta tramas en lugar de líneas. */
 const porTramas = computed(() => ['silencio', 'largo', 'modbus'].includes(ajustes.tramas.modo));
-/** Lo que se corta en líneas (con o sin el CR de terminal) no tiene nada para ajustar abajo de la barra. */
-const hayBarraTramas = computed(() => !['lineas', 'terminal'].includes(ajustes.tramas.modo));
+/** Se ven los bytes (en hex o en binario): hay columna de la derecha para leerlos como números. */
+const vistaBytes = computed(() => ajustes.vista === 'hex' || ajustes.vista === 'bin');
+/** Se corta en líneas, con o sin el CR de terminal. */
+const enLineas = computed(() => ajustes.tramas.modo === 'lineas' || ajustes.tramas.modo === 'terminal');
+/** Lo que se corta en líneas solo tiene algo para ajustar abajo de la barra si se ven los bytes. */
+const hayBarraTramas = computed(() => !enLineas.value || vistaBytes.value);
 const lecturas = computed(() => lecturasDe(ajustes.tramas.modo, LECTURAS));
 const multibyte = computed(() => {
   const l = ajustes.tramas.leer;
@@ -531,7 +536,7 @@ onMounted(async () => {
       const texto = modo === 'lineas' || modo === 'terminal' || modo === 'nmea';
       if (ajustes.envio === 'modbus') ajustes.envio = texto ? 'texto' : 'hex';
       // NMEA y Terminal son texto: el tipo y el checksum, o los renglones, se ven en la vista de texto
-      if ((modo === 'nmea' || modo === 'terminal') && ajustes.vista === 'hex') ajustes.vista = 'texto';
+      if ((modo === 'nmea' || modo === 'terminal') && vistaBytes.value) ajustes.vista = 'texto';
     },
   );
   watch(
@@ -723,7 +728,7 @@ onBeforeUnmount(() => {
             </button>
             <button class="boton boton-sec boton-chico solo-ancho" type="button" title="Borra la consola, el gráfico y los contadores" @click="limpiar">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
-              Limpiar
+              <span class="leyenda">Limpiar</span>
             </button>
             <button
               class="boton boton-sec boton-chico solo-ancho"
@@ -733,7 +738,7 @@ onBeforeUnmount(() => {
               @click="exportar"
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
-              Exportar .txt
+              <span class="leyenda">Exportar .txt</span>
             </button>
             <MenuMas class="solo-angosto" etiqueta="Más opciones de la consola" :titulo="ajustes.vista === 'grafico' ? 'Bajar, grabar y limpiar' : 'Hora, grabar, limpiar y exportar'">
               <template v-if="ajustes.vista !== 'grafico'">
@@ -821,7 +826,8 @@ onBeforeUnmount(() => {
               </table>
             </div>
             <template v-else>
-              <label v-if="ajustes.tramas.modo === 'largo'" class="dato">
+              <span v-if="enLineas" class="nota">Se corta en líneas. Para tramas binarias, elegí otro corte en «Tramas».</span>
+              <label v-else-if="ajustes.tramas.modo === 'largo'" class="dato">
                 Corta cada
                 <input v-model="largo.texto.value" class="numero" inputmode="numeric" autocomplete="off" size="4" :aria-invalid="largo.malo.value" title="De 1 a 4096 bytes" />
                 bytes
@@ -843,7 +849,7 @@ onBeforeUnmount(() => {
                 <span v-if="!ajustes.tramas.silencio" class="nota" :title="AYUDA_SILENCIO">automático</span>
               </template>
               <span class="empuje"></span>
-              <template v-if="ajustes.vista === 'hex'">
+              <template v-if="vistaBytes">
                 <label class="dato">
                   Leer como
                   <select v-model="ajustes.tramas.leer" :title="lecturas.find((l) => l.valor === ajustes.tramas.leer)?.titulo">
