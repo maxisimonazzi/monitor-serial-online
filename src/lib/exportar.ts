@@ -1,6 +1,7 @@
 // Lo que se baja: el .txt con todo lo de la consola, el .csv con los números del gráfico y el .png
 // del gráfico. En el .txt lo enviado va con →, los avisos del monitor con •, y los pedazos de una
 // línea larga vuelven a unirse. Con el CR que vuelve al principio, cada renglón va como quedó escrito.
+// Con varios puertos, también todo junto en un .txt, ordenado por hora y con el puerto en cada renglón.
 
 import { horaDelta, horaReloj } from './formato.ts';
 import { AVISO, CONTINUA, CORTADA, RX, TX, type Registro } from './registro.ts';
@@ -11,7 +12,7 @@ import type { Hora } from './vista-consola.ts';
  * Una línea del registro como va al archivo, con su salto de línea si termina el renglón. Con `terminal`
  * (el CR que vuelve al principio), las pisadas no van y la última de cada renglón lleva lo que quedó.
  */
-export function lineaParaExportar(reg: Registro, k: number, hora: Hora, terminal = false): string {
+export function lineaParaExportar(reg: Registro, k: number, hora: Hora, terminal = false, prefijo = ''): string {
   if (terminal && reg.pisada(k)) return '';
   // Un renglón de terminal lleva la hora de su primera línea
   const r = terminal ? reg.renglon[k] : k;
@@ -19,6 +20,7 @@ export function lineaParaExportar(reg: Registro, k: number, hora: Hora, terminal
   if (reg.empiezaRenglon(r)) {
     if (hora === 'reloj') s += `${horaReloj(reg.t[r])}  `;
     else if (hora === 'delta') s += `${horaDelta(r === 0 ? 0 : reg.t[r] - reg.t[r - 1])}  `;
+    s += prefijo;
     const tipo = reg.tipoDe(k);
     if (tipo === TX) s += '→ ';
     else if (tipo >= AVISO) s += '• ';
@@ -31,6 +33,53 @@ export function lineaParaExportar(reg: Registro, k: number, hora: Hora, terminal
 export function textoParaExportar(reg: Registro, hora: Hora, terminal = false): string {
   const partes: string[] = [];
   for (let k = 0; k < reg.n; k++) partes.push(lineaParaExportar(reg, k, hora, terminal));
+  return partes.join('');
+}
+
+/** Un puerto para exportar junto con los demás. */
+export interface FuenteExportar {
+  /** Cómo se lo nombra en cada renglón, por ejemplo P1. */
+  ref: string;
+  /** Lo que se cuenta de él al principio del archivo: el perfil, el adaptador, la velocidad. */
+  detalle: string;
+  reg: Registro;
+  terminal: boolean;
+}
+
+/**
+ * Lo de varios puertos en un solo texto, ordenado por la hora de cada renglón y con la hora del reloj
+ * (sin ella no se podría seguir el orden). Arriba dice qué es cada puerto. Un renglón largo, que llega en
+ * pedazos, va entero: no se mezcla con lo de otro puerto.
+ */
+export function textoJuntos(fuentes: FuenteExportar[]): string {
+  const ancho = Math.max(0, ...fuentes.map((f) => f.ref.length));
+  const partes = fuentes.map((f) => `${f.ref.padEnd(ancho)}  ${f.detalle}\n`);
+  partes.push('\n');
+  const cursores = fuentes.map(() => 0);
+  for (;;) {
+    let cual = -1;
+    let t = Infinity;
+    for (let i = 0; i < fuentes.length; i++) {
+      const { reg } = fuentes[i];
+      if (cursores[i] < reg.n && reg.t[cursores[i]] < t) {
+        t = reg.t[cursores[i]];
+        cual = i;
+      }
+    }
+    if (cual < 0) break;
+    const { reg, ref, terminal } = fuentes[cual];
+    const prefijo = `${ref.padEnd(ancho)}  `;
+    let k = cursores[cual];
+    let termina = false;
+    while (k < reg.n && !termina) {
+      partes.push(lineaParaExportar(reg, k, 'reloj', terminal, prefijo));
+      termina = reg.terminaRenglon(k);
+      k++;
+    }
+    // Lo último de un puerto puede no haber terminado su renglón: lo de otro va en el siguiente
+    if (!termina) partes.push('\n');
+    cursores[cual] = k;
+  }
   return partes.join('');
 }
 

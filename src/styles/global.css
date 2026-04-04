@@ -126,8 +126,9 @@ button, input, select { font: inherit; color: inherit; }
 }
 .pestana-puerto .cerrar:hover { border-color: var(--silk-line); color: var(--silk); }
 .pestana-puerto .cerrar svg { width: 14px; height: 14px; }
-.otro-puerto svg { width: 16px; height: 16px; }
+.otro-puerto svg, .exportar-todo svg { width: 16px; height: 16px; }
 .monitor:not(.varias) .otro-puerto { margin-left: auto; }
+.monitor.varias .exportar-todo { margin-left: auto; }
 
 /* ---------- Barra del puerto ---------- */
 .puerto {
@@ -751,6 +752,7 @@ button, input, select { font: inherit; color: inherit; }
   .monitor.varias .marca { min-height: 48px; }
   .monitor.varias .pestanas-puertos { order: 5; flex: 1 0 100%; min-height: 44px; margin-left: -12px; margin-right: -12px; padding-left: 4px; }
   .monitor.varias .otro-puerto { margin-left: auto; }
+  .monitor.varias .exportar-todo { margin-left: 0; }
   .cabecera { padding: 0 12px; }
   .puerto, .trabajo { padding-left: 12px; padding-right: 12px; }
   /* Las cuatro vistas, buscar y el menú "⋯" van en un renglón, también en un celular de 360 px */

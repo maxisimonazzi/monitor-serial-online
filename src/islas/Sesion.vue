@@ -24,7 +24,7 @@ import ListaPerfiles from './ListaPerfiles.vue';
 import ListaReglas from './ListaReglas.vue';
 import MenuMas from './MenuMas.vue';
 import Segmentos from './Segmentos.vue';
-import { COMUN, sesionesGuardadas, type SesionVista } from './comun.ts';
+import { COMUN, monitores, sesionesGuardadas, type SesionVista } from './comun.ts';
 
 const VISTAS: { valor: Vista; texto: string }[] = [
   { valor: 'texto', texto: 'Texto' },
@@ -491,6 +491,7 @@ onMounted(async () => {
     },
   });
   monitor.montar(salida.value!, lienzo.value!, { rx: ledRx.value!, tx: ledTx.value! });
+  monitores.set(props.sesion.clave, monitor);
   exponer();
   monitor.ponerReglas(reglas.value);
   monitor.ponerReconectar(ajustes.reconectar);
@@ -578,6 +579,7 @@ onBeforeUnmount(() => {
   clearInterval(reloj);
   clearTimeout(demoraBusqueda);
   window.removeEventListener('keydown', teclaGlobal);
+  monitores.delete(props.sesion.clave);
   monitor?.destruir();
 });
 </script>

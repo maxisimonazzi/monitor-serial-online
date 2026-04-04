@@ -1,8 +1,9 @@
 // Lo que comparten las pestañas de puertos: los comandos, las secuencias, las reglas y los perfiles (los
-// trae Monitor.vue y cada pestaña los recibe con inject) y cómo quedaron guardadas las pestañas.
+// trae Monitor.vue y cada pestaña los recibe con inject), los monitores de cada una (para exportar todo
+// junto) y cómo quedaron guardadas las pestañas.
 import type { InjectionKey, Ref } from 'vue';
 import { leer, perfilEnUso, revisarAjustes, revisarPerfiles, revisarSesiones, type Ajustes, type Comando, type Perfil, type Sesiones } from '../lib/ajustes.ts';
-import type { Estado } from '../lib/monitor.ts';
+import type { Estado, Monitor } from '../lib/monitor.ts';
 import type { Regla } from '../lib/reglas.ts';
 import type { Secuencia } from '../lib/secuencias.ts';
 
@@ -31,6 +32,9 @@ export interface SesionVista {
   nuevas: number;
   hayDatos: boolean;
 }
+
+/** El monitor de cada pestaña, por clave. Va fuera de Vue: es grande y no tiene que ser reactivo. */
+export const monitores = new Map<number, Monitor>();
 
 let guardadas: Sesiones | null = null;
 

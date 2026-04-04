@@ -20,11 +20,12 @@ import {
   type Comando,
   type Perfil,
 } from '../lib/ajustes.ts';
-import { entero } from '../lib/formato.ts';
+import { bajarArchivo, textoJuntos } from '../lib/exportar.ts';
+import { entero, nombreArchivo } from '../lib/formato.ts';
 import { resumen } from '../lib/puerto.ts';
 import type { Regla } from '../lib/reglas.ts';
 import type { Secuencia } from '../lib/secuencias.ts';
-import { COMUN, sesionesGuardadas, type SesionVista } from './comun.ts';
+import { COMUN, monitores, sesionesGuardadas, type SesionVista } from './comun.ts';
 import Sesion from './Sesion.vue';
 
 const comandos = ref<Comando[]>(COMANDOS_DE_EJEMPLO.map((c) => ({ ...c })));
@@ -41,6 +42,7 @@ function nueva(ajustes: Ajustes, perfil: string, cargada: boolean): SesionVista 
 const sesiones = ref<SesionVista[]>([nueva(structuredClone(AJUSTES_INICIALES), '', false)]);
 const activa = ref(sesiones.value[0].clave);
 const varias = computed(() => sesiones.value.length > 1);
+const algunaConDatos = computed(() => sesiones.value.some((s) => s.hayDatos));
 
 const ESTADOS: Record<SesionVista['estado'], string> = {
   'sin-soporte': 'sin acceso al puerto serie',
@@ -127,6 +129,18 @@ function teclaPestanas(e: KeyboardEvent): void {
   } else return;
   e.preventDefault();
   elegir(sesiones.value[j].clave, true);
+}
+
+/** Lo de todos los puertos en un .txt, ordenado por hora. */
+function exportarTodo(): void {
+  const fuentes = sesiones.value.flatMap((s, i) => {
+    const m = monitores.get(s.clave);
+    if (!m?.registro.n) return [];
+    const perfil = perfiles.value.find((p) => p.id === s.perfil)?.nombre;
+    const detalle = [perfil, s.puerto, resumen(s.ajustes.opciones)].filter(Boolean).join(' · ');
+    return [{ ref: `P${i + 1}`, detalle, reg: m.registro, terminal: s.ajustes.tramas.modo === 'terminal' }];
+  });
+  if (fuentes.length) bajarArchivo(nombreArchivo('monitor-serie-todos', 'txt'), textoJuntos(fuentes));
 }
 
 onMounted(() => {
@@ -218,6 +232,18 @@ onMounted(() => {
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
         <span v-if="!varias">Otro puerto</span>
+      </button>
+      <button
+        v-if="varias"
+        class="boton boton-sec boton-chico exportar-todo"
+        type="button"
+        :disabled="!algunaConDatos"
+        aria-label="Exportar todo"
+        title="Baja lo de todos los puertos en un solo .txt, ordenado por hora y con el puerto en cada renglón"
+        @click="exportarTodo"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
+        <span class="solo-ancho">Exportar todo</span>
       </button>
     </header>
 
