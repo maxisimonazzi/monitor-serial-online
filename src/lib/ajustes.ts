@@ -48,6 +48,8 @@ export interface Comando {
   suma: Suma;
   /** Cada cuántos milisegundos se repite; 0 si se manda una vez. */
   cada: number;
+  /** El id del perfil en el que aparece; sin perfil aparece siempre. */
+  perfil?: string;
 }
 
 /** Un perfil: cómo se habla con una placa, para volver a eso con un clic. */
@@ -173,6 +175,9 @@ export function revisarAjustes(x: unknown): Ajustes {
   };
 }
 
+/** El perfil al que pertenece un comando, una secuencia o una regla (solo si es un texto con algo). */
+const conPerfil = (x: Record<string, unknown>): { perfil?: string } => (typeof x.perfil === 'string' && x.perfil ? { perfil: x.perfil.slice(0, 80) } : {});
+
 /** Las pestañas guardadas, o null si no hay (la primera vez, o si venían rotas). */
 export function revisarSesiones(x: unknown): Sesiones | null {
   const s = objeto(x);
@@ -232,6 +237,7 @@ export function revisarComandos(x: unknown): Comando[] {
       formato: uno(c.formato, FORMATOS_VALIDOS, 'texto'),
       suma: uno(c.suma, SUMAS_VALIDAS, 'ninguna'),
       cada: enteroEntre(c.cada, LIMITES_ENVIO.cadaMinimo, LIMITES_ENVIO.ms, 0),
+      ...conPerfil(c),
     });
   }
   return conIds(lista);
@@ -268,6 +274,7 @@ export function revisarSecuencias(x: unknown): Secuencia[] {
         .map(revisarPaso)
         .filter((p): p is Paso => p !== null),
       vueltas: enteroEntre(s.vueltas, 0, LIMITES_ENVIO.vueltas, 1),
+      ...conPerfil(s),
     });
   }
   return conIds(lista);
@@ -287,6 +294,7 @@ export function revisarReglas(x: unknown): Regla[] {
       responder: typeof r.responder === 'string' ? r.responder.slice(0, 4096) : '',
       formato: uno(r.formato, FORMATOS_VALIDOS, 'texto'),
       fin: uno(r.fin, FINES_VALIDOS, 'lf'),
+      ...conPerfil(r),
     });
   }
   return conIds(lista);

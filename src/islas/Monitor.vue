@@ -163,10 +163,19 @@ onMounted(() => {
   watch(secuencias, () => guardar('secuencias', secuencias.value), { deep: true });
   watch(reglas, () => guardar('reglas', reglas.value), { deep: true });
   watch(perfiles, () => guardar('perfiles', perfiles.value), { deep: true });
-  // Si se borra un perfil, las pestañas que lo usaban quedan sin perfil
+  // Si se borra un perfil, las pestañas que lo usaban quedan sin perfil, y sus comandos y reglas pasan a
+  // valer siempre (no se pierden)
   watch(perfiles, (lista) => {
     const existe = (id?: string) => !id || lista.some((p) => p.id === id);
     for (const s of sesiones.value) if (!existe(s.perfil)) s.perfil = '';
+    const soltar = <T extends { perfil?: string }>(x: T): T => {
+      if (existe(x.perfil)) return x;
+      const { perfil: _perfil, ...resto } = x;
+      return resto as T;
+    };
+    if (!comandos.value.every((c) => existe(c.perfil))) comandos.value = comandos.value.map(soltar);
+    if (!secuencias.value.every((c) => existe(c.perfil))) secuencias.value = secuencias.value.map(soltar);
+    if (!reglas.value.every((c) => existe(c.perfil))) reglas.value = reglas.value.map(soltar);
   });
   watch(
     () => ({

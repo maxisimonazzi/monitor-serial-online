@@ -2,7 +2,7 @@
 // Una pestaña del monitor: un puerto con su barra, su consola, su envío y sus señales. Vue maneja los
 // controles y lo que se ve cuatro veces por segundo (contadores, series); la consola, el gráfico y los
 // LEDs los mueve Monitor (lib/monitor.ts) sin pasar por Vue. Los comandos, las reglas y los perfiles son
-// de todas las pestañas (los trae Monitor.vue).
+// de todas las pestañas (los trae Monitor.vue): cada una muestra los de siempre y los de su perfil.
 import { computed, inject, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from 'vue';
 import { DURACIONES_BREAK, VELOCIDADES, velocidadValida, type Comando, type Perfil, type Vista } from '../lib/ajustes.ts';
 import { prepararEnvio } from '../lib/envio.ts';
@@ -301,7 +301,13 @@ function cargarPerfil(p: Perfil): void {
   Object.assign(ajustes.tramas, p.tramas);
   velocidadTexto.value = String(p.opciones.baudios);
   velocidadMala.value = false;
+  // Desde ahora, en esta pestaña valen los comandos y las reglas de este perfil
   props.sesion.perfil = p.id;
+}
+
+/** Las reglas que valen en esta pestaña: las de siempre y las de su perfil. */
+function reglasDeAca() {
+  return reglas.value.filter((r) => !r.perfil || r.perfil === props.sesion.perfil);
 }
 
 // ---------- Consola ----------
@@ -493,7 +499,7 @@ onMounted(async () => {
   monitor.montar(salida.value!, lienzo.value!, { rx: ledRx.value!, tx: ledTx.value! });
   monitores.set(props.sesion.clave, monitor);
   exponer();
-  monitor.ponerReglas(reglas.value);
+  monitor.ponerReglas(reglasDeAca());
   monitor.ponerReconectar(ajustes.reconectar);
   monitor.ponerEco(ajustes.eco);
   monitor.ponerHora(ajustes.hora);
@@ -502,7 +508,7 @@ onMounted(async () => {
   reloj = window.setInterval(actualizar, 250);
   window.addEventListener('keydown', teclaGlobal);
 
-  watch(reglas, () => monitor?.ponerReglas(reglas.value), { deep: true });
+  watch([reglas, () => props.sesion.perfil], () => monitor?.ponerReglas(reglasDeAca()), { deep: true });
   watch(
     () => props.activa,
     (si) => {
@@ -1114,13 +1120,15 @@ onBeforeUnmount(() => {
             v-model:secuencias="secuencias"
             :conectado="conectado"
             :en-curso="enCurso"
+            :perfiles="perfiles"
+            :perfil="sesion.perfil"
             @enviar="enviarComando"
             @correr="correrSecuencia"
             @parar="parar"
             @parar-todo="pararTodo"
           />
-          <ListaReglas v-else-if="pestana === 'reglas'" v-model="reglas" />
-          <ListaPerfiles v-else v-model="perfiles" :ajustes="ajustes" @cargar="cargarPerfil" />
+          <ListaReglas v-else-if="pestana === 'reglas'" v-model="reglas" :perfiles="perfiles" :perfil="sesion.perfil" />
+          <ListaPerfiles v-else v-model="perfiles" v-model:perfil="sesion.perfil" :ajustes="ajustes" @cargar="cargarPerfil" />
         </section>
       </div>
     </main>

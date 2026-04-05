@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Perfiles: cómo se habla con cada placa (velocidad, bits, señales, reset, fin de línea), guardado con
-// un nombre para volver a eso con un clic.
+// un nombre para volver a eso con un clic. El que se carga queda como el perfil de la pestaña: sus
+// comandos y sus reglas valen ahí.
 import { nextTick, ref } from 'vue';
 import { perfilDe, perfilEnUso, type Ajustes, type Perfil } from '../lib/ajustes.ts';
 import { FINES } from '../lib/envio.ts';
@@ -8,6 +9,8 @@ import { resumen } from '../lib/puerto.ts';
 import { RESETS } from '../lib/reset.ts';
 
 const perfiles = defineModel<Perfil[]>({ required: true });
+/** El perfil de esta pestaña ('' si ninguno). */
+const perfil = defineModel<string>('perfil', { required: true });
 const props = defineProps<{ ajustes: Ajustes }>();
 const emit = defineEmits<{ cargar: [perfil: Perfil] }>();
 
@@ -31,8 +34,12 @@ async function abrirEditor(id: string, p?: Perfil): Promise<void> {
 function guardar(): void {
   const n = nombre.value.trim();
   if (!n) return;
-  if (editando.value === 'nuevo') perfiles.value = [...perfiles.value, perfilDe(props.ajustes, n)];
-  else perfiles.value = perfiles.value.map((p) => (p.id === editando.value ? { ...p, nombre: n } : p));
+  if (editando.value === 'nuevo') {
+    // Lo recién guardado es cómo está la pestaña: queda como su perfil
+    const nuevo = perfilDe(props.ajustes, n);
+    perfiles.value = [...perfiles.value, nuevo];
+    perfil.value = nuevo.id;
+  } else perfiles.value = perfiles.value.map((p) => (p.id === editando.value ? { ...p, nombre: n } : p));
   editando.value = null;
 }
 
@@ -44,6 +51,7 @@ function actualizar(): void {
 }
 
 function borrar(): void {
+  if (perfil.value === editando.value) perfil.value = '';
   perfiles.value = perfiles.value.filter((p) => p.id !== editando.value);
   editando.value = null;
 }
@@ -58,7 +66,13 @@ function borrar(): void {
           <span class="nombre">{{ p.nombre }}</span>
           <span class="carga">
             <span class="texto">{{ describir(p) }}</span>
-            <span v-if="perfilEnUso(p, ajustes)" class="etiqueta en-uso">EN USO</span>
+            <span
+              v-if="p.id === perfil"
+              class="etiqueta en-uso"
+              :title="perfilEnUso(p, ajustes) ? 'Es el perfil de esta pestaña' : 'Es el perfil de esta pestaña, con algo cambiado desde que se cargó'"
+            >
+              {{ perfilEnUso(p, ajustes) ? 'EN USO' : 'EN USO, CAMBIADO' }}
+            </span>
           </span>
         </button>
         <button class="editar" type="button" :aria-label="`Editar ${p.nombre}`" :title="`Editar ${p.nombre}`" @click="abrirEditor(p.id, p)">
@@ -89,7 +103,7 @@ function borrar(): void {
     </li>
 
     <li v-if="!perfiles.length && editando !== 'nuevo'" class="lista-vacia">
-      Guardá cómo hablás con cada placa (velocidad, bits, señales, reset y fin de línea) y volvé a eso con un clic.
+      Guardá cómo hablás con cada placa (velocidad, bits, señales, reset y fin de línea) y volvé a eso con un clic. Cada perfil puede tener sus comandos y sus reglas.
     </li>
   </ul>
 

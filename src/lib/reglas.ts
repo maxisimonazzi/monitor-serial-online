@@ -28,6 +28,8 @@ export interface Regla {
   responder: string;
   formato: Formato;
   fin: Fin;
+  /** El id del perfil con el que vale; sin perfil vale siempre. */
+  perfil?: string;
 }
 
 export type Prueba = (texto: string) => boolean;

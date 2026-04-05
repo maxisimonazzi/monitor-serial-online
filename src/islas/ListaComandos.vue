@@ -3,8 +3,9 @@
 // Un comando se manda con un clic; si tiene "Repetir cada", se manda solo cada tanto hasta que lo parás.
 // Una secuencia hace sus pasos en orden: mandar, esperar un tiempo, esperar que llegue algo.
 // Lo que está en curso muestra cómo va y se para con el cuadrado. El lápiz abre el editor en la misma fila.
+// Cada uno puede ser de un perfil: aparece solo en las pestañas que usan ese perfil.
 import { computed, nextTick, reactive, ref } from 'vue';
-import { nuevoId, type Comando } from '../lib/ajustes.ts';
+import { nuevoId, type Comando, type Perfil } from '../lib/ajustes.ts';
 import { bytesDeSuma, SUMAS, type Suma } from '../lib/crc.ts';
 import { FINES, FORMATOS, leerHex, textoHex, type Fin, type Formato } from '../lib/envio.ts';
 import { duracion, entero } from '../lib/formato.ts';
@@ -14,7 +15,7 @@ import Segmentos from './Segmentos.vue';
 
 const comandos = defineModel<Comando[]>({ required: true });
 const secuencias = defineModel<Secuencia[]>('secuencias', { required: true });
-const props = defineProps<{ conectado: boolean; enCurso: Record<string, string> }>();
+const props = defineProps<{ conectado: boolean; enCurso: Record<string, string>; perfiles: Perfil[]; perfil: string }>();
 const emit = defineEmits<{ enviar: [comando: Comando]; correr: [secuencia: Secuencia]; parar: [id: string]; pararTodo: [] }>();
 
 type Clase = 'comando' | 'secuencia';
@@ -38,19 +39,24 @@ const TIPOS_PASO: { valor: TipoPaso; texto: string }[] = [
 /** El id de lo que se está editando, 'nuevo' o null. */
 const editando = ref<string | null>(null);
 const clase = ref<Clase>('comando');
-const borrador = reactive({ nombre: '', texto: '', fin: 'lf' as Fin, formato: 'texto' as Formato, suma: 'ninguna' as Suma, cada: '' });
+const borrador = reactive({ nombre: '', texto: '', fin: 'lf' as Fin, formato: 'texto' as Formato, suma: 'ninguna' as Suma, cada: '', perfil: '' });
 const pasos = ref<PasoEnEditor[]>([]);
 const vueltas = ref<number | string>(1);
 const sinFin = ref(false);
 const lista = ref<HTMLElement | null>(null);
 let siguienteClave = 1;
 
+/** Se ven los de siempre y los del perfil de esta pestaña. */
+const seVe = (x: { perfil?: string }) => !x.perfil || x.perfil === props.perfil;
 const filas = computed<Fila[]>(() => [
-  ...comandos.value.map((c) => ({ clase: 'comando' as const, id: c.id, c })),
-  ...secuencias.value.map((s) => ({ clase: 'secuencia' as const, id: s.id, s })),
+  ...comandos.value.filter(seVe).map((c) => ({ clase: 'comando' as const, id: c.id, c })),
+  ...secuencias.value.filter(seVe).map((s) => ({ clase: 'secuencia' as const, id: s.id, s })),
   ...(editando.value === 'nuevo' ? [{ clase: 'nuevo' as const, id: 'nuevo' }] : []),
 ]);
 const hayEnCurso = computed(() => Object.keys(props.enCurso).length > 0);
+/** Los de otros perfiles, que acá no se ven. */
+const deOtros = computed(() => comandos.value.filter((c) => !seVe(c)).length + secuencias.value.filter((s) => !seVe(s)).length);
+const nombrePerfil = (id: string) => props.perfiles.find((p) => p.id === id)?.nombre ?? '';
 
 // ---------- Comando ----------
 
@@ -162,10 +168,12 @@ function abrir(f: Fila): void {
   if (f.clase === 'comando') {
     clase.value = 'comando';
     borrador.nombre = f.c.nombre;
+    borrador.perfil = f.c.perfil ?? '';
     cargarComando(f.c);
   } else if (f.clase === 'secuencia') {
     clase.value = 'secuencia';
     borrador.nombre = f.s.nombre;
+    borrador.perfil = f.s.perfil ?? '';
     cargarSecuencia(f.s);
   }
   void enfocar('.editor input');
@@ -175,6 +183,7 @@ function abrirNuevo(): void {
   editando.value = 'nuevo';
   clase.value = 'comando';
   borrador.nombre = '';
+  borrador.perfil = '';
   // Los dos borradores quedan listos: se puede pasar de comando a secuencia sin perder el nombre
   cargarComando();
   cargarSecuencia();
@@ -185,15 +194,16 @@ function guardar(): void {
   if (impide.value) return;
   const nuevo = editando.value === 'nuevo';
   const id = nuevo ? nuevoId() : editando.value!;
+  const perfil = borrador.perfil ? { perfil: borrador.perfil } : {};
   if (clase.value === 'comando') {
     const nombre = borrador.nombre.trim() || borrador.texto.trim() || 'Sin nombre';
-    const c: Comando = { id, nombre, texto: borrador.texto, fin: borrador.fin, formato: borrador.formato, suma: borrador.suma, cada: cadaMs.value };
+    const c: Comando = { id, nombre, texto: borrador.texto, fin: borrador.fin, formato: borrador.formato, suma: borrador.suma, cada: cadaMs.value, ...perfil };
     comandos.value = nuevo ? [...comandos.value, c] : comandos.value.map((x) => (x.id === id ? c : x));
   } else {
     const listos = pasos.value.map((x) => x.p);
     const primerEnvio = listos.find((p) => p.tipo === 'enviar');
     const nombre = borrador.nombre.trim() || (primerEnvio?.tipo === 'enviar' && primerEnvio.texto.trim()) || 'Secuencia';
-    const s: Secuencia = { id, nombre, pasos: JSON.parse(JSON.stringify(listos)), vueltas: vueltasNumero.value };
+    const s: Secuencia = { id, nombre, pasos: JSON.parse(JSON.stringify(listos)), vueltas: vueltasNumero.value, ...perfil };
     secuencias.value = nuevo ? [...secuencias.value, s] : secuencias.value.map((x) => (x.id === id ? s : x));
   }
   editando.value = null;
@@ -224,6 +234,12 @@ function tituloComando(c: Comando): string {
         <div v-if="f.clase === 'nuevo'" class="control">Qué es<Segmentos v-model="clase" :opciones="CLASES" etiqueta="Qué es" chicos /></div>
         <label class="control">Nombre
           <input v-model="borrador.nombre" maxlength="80" autocomplete="off" :placeholder="clase === 'comando' ? 'Por ejemplo: Pedir estado' : 'Por ejemplo: Conectar al WiFi'" />
+        </label>
+        <label v-if="perfiles.length" class="control">Aparece
+          <select v-model="borrador.perfil" title="Con un perfil, aparece solo en las pestañas que lo usan">
+            <option value="">Siempre</option>
+            <option v-for="p in perfiles" :key="p.id" :value="p.id">Con el perfil {{ p.nombre }}</option>
+          </select>
         </label>
 
         <template v-if="clase === 'comando'">
@@ -344,6 +360,7 @@ function tituloComando(c: Comando): string {
             <span v-if="enCurso[f.id]" class="texto en-curso" aria-live="polite">{{ enCurso[f.id] }}</span>
             <template v-else>
               <span class="texto">{{ f.c.texto || '(solo el fin de línea)' }}</span>
+              <span v-if="f.c.perfil" class="etiqueta perfil" :title="`Del perfil ${nombrePerfil(f.c.perfil)}`">{{ nombrePerfil(f.c.perfil) }}</span>
               <span class="etiqueta">{{ etiqueta(f.c) }}</span>
               <span v-if="f.c.cada" class="etiqueta">{{ duracion(f.c.cada) }}</span>
             </template>
@@ -372,6 +389,7 @@ function tituloComando(c: Comando): string {
             <span v-if="enCurso[f.id]" class="texto en-curso" aria-live="polite">{{ enCurso[f.id] }}</span>
             <span v-else-if="problemaDeSecuencia(f.s)" class="texto error">{{ problemaDeSecuencia(f.s) }}</span>
             <span v-else class="texto">{{ resumenSecuencia(f.s) }}</span>
+            <span v-if="f.s.perfil && !enCurso[f.id]" class="etiqueta perfil" :title="`Del perfil ${nombrePerfil(f.s.perfil)}`">{{ nombrePerfil(f.s.perfil) }}</span>
           </span>
         </button>
         <button v-if="enCurso[f.id]" class="editar parar" type="button" :aria-label="`Parar ${f.s.nombre}`" :title="`Parar ${f.s.nombre}`" @click="emit('parar', f.id)">
@@ -393,6 +411,9 @@ function tituloComando(c: Comando): string {
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor" /></svg>
       Parar todo
     </button>
+    <span v-else-if="deOtros" :title="`${deOtros} ${deOtros === 1 ? 'es' : 'son'} de otro perfil: aparecen en las pestañas que lo usan`">
+      Un clic y se envía · {{ deOtros }} de otros perfiles
+    </span>
     <span v-else>Un clic y se envía.</span>
     <button class="boton boton-sec boton-chico" type="button" :disabled="editando === 'nuevo'" @click="abrirNuevo">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>

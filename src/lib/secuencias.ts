@@ -28,6 +28,8 @@ export interface Secuencia {
   pasos: Paso[];
   /** Cuántas vueltas da; 0 es sin fin, hasta que se pare. */
   vueltas: number;
+  /** El id del perfil en el que aparece; sin perfil aparece siempre. */
+  perfil?: string;
 }
 
 export const LIMITES_ENVIO = {

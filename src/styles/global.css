@@ -681,6 +681,7 @@ button, input, select { font: inherit; color: inherit; }
 .perfiles-rapidos { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 0; }
 .perfiles-rapidos .nota { margin: 0; }
 .perfiles-rapidos .boton[aria-pressed='true'] { border-color: var(--gold); color: var(--gold-hi); }
+.etiqueta.perfil { max-width: 10em; overflow: hidden; text-overflow: ellipsis; color: var(--cu-lit); border-color: color-mix(in srgb, var(--cu-lit) 40%, transparent); }
 .lista-vacia code { color: var(--silk-2); font: 500 0.8125rem var(--mono); }
 
 .editor { display: grid; gap: 10px; padding: 12px 16px 14px 22px; background: var(--mask-3); border-bottom: 1px solid var(--silk-faint); }
