@@ -250,7 +250,30 @@ button, input, select { font: inherit; color: inherit; }
 }
 
 /* ---------- Consola ---------- */
-.columna-consola { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 14px; min-height: 0; }
+.columna-consola { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto; gap: 14px; min-height: 0; }
+
+/* El archivo que se va a mandar o que está saliendo, arriba de la barra de envío */
+.barra-archivo {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; min-height: 52px; padding: 7px 10px 7px 14px;
+  border: 1px solid var(--silk-line); border-radius: var(--r-huella); background: var(--mask);
+}
+.barra-archivo .archivo-nombre { min-width: 0; max-width: 100%; overflow: hidden; color: var(--silk-2); text-overflow: ellipsis; white-space: nowrap; }
+.barra-archivo .archivo-nombre b { color: var(--silk); font-weight: 600; }
+.barra-archivo .tam, .barra-archivo .mono { font: 500 0.875rem var(--mono); font-variation-settings: 'wdth' 92; color: var(--silk-3); }
+.barra-archivo .archivo-estado { flex: 1 1 18em; min-width: 0; color: var(--silk-2); font-size: 0.95rem; }
+.barra-archivo .archivo-estado b { color: var(--silk); font-variant-numeric: tabular-nums; }
+.barra-archivo .archivo-estado .mono { color: var(--silk); }
+.barra-archivo .aviso { color: var(--gold-hi); }
+.barra-archivo .mal { color: var(--error); }
+/* La barra de progreso: la pista en negro de máscara y lo que salió en cobre (no se toca: no va en oro) */
+.barra-archivo progress {
+  flex: 0 1 220px; min-width: 120px; height: 8px;
+  appearance: none; border: 0 solid; overflow: clip;
+  border-radius: 1px; background: var(--cu-3);
+}
+.barra-archivo progress::-webkit-progress-bar { background: transparent; }
+.barra-archivo progress::-webkit-progress-value { background: var(--cu-lit); transition: inline-size .3s; }
+.barra-archivo progress::-moz-progress-bar { background: var(--cu-lit); }
 /* Las barras se acomodan al ancho de la consola, no al de la pantalla */
 .consola { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr) auto; container: consola / inline-size; }
 .consola > .barra-consola { grid-row: 1; }
@@ -520,6 +543,8 @@ button, input, select { font: inherit; color: inherit; }
 .envio input:disabled { opacity: .5; }
 .envio .rotulo { color: var(--silk-3); font-size: 0.95rem; }
 .envio .boton { min-height: 44px; }
+.envio .archivo { padding: 0 12px; }
+.envio .archivo svg { width: 18px; height: 18px; }
 .envio input[aria-invalid='true'] { border-color: var(--error); }
 .campo-envio { position: relative; display: flex; flex: 1; min-width: 0; }
 .campo-envio select {
@@ -737,7 +762,7 @@ button, input, select { font: inherit; color: inherit; }
   .monitor, .app { grid-template-rows: auto auto; }
   .sesiones { grid-template-rows: auto; }
   .trabajo { grid-template-columns: minmax(0, 1fr); min-height: auto; }
-  .columna-consola { grid-template-rows: minmax(440px, 70vh) auto; min-height: auto; }
+  .columna-consola { grid-template-rows: minmax(440px, 70vh) auto auto; min-height: auto; }
   .lateral { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); grid-template-rows: none; align-items: start; min-height: auto; }
   .comandos .lista { max-height: 320px; }
   .separador { display: none; }
@@ -755,6 +780,9 @@ button, input, select { font: inherit; color: inherit; }
   .monitor.varias .otro-puerto { margin-left: auto; }
   .monitor.varias .exportar-todo { margin-left: 0; }
   .cabecera { padding: 0 12px; }
+  /* El archivo que sale: la barra y Cancelar arriba, lo que va saliendo abajo */
+  .barra-archivo progress { flex: 1 1 120px; }
+  .barra-archivo .archivo-estado { order: 3; flex-basis: 100%; }
   .puerto, .trabajo { padding-left: 12px; padding-right: 12px; }
   /* Las cuatro vistas, buscar y el menú "⋯" van en un renglón, también en un celular de 360 px */
   .barra-consola .segmentos.chicos button { padding: 0 8px; }

@@ -1,6 +1,7 @@
 // Lo que el monitor recuerda entre visitas, en el almacenamiento del navegador (no sale de tu compu).
 // Todo lo que se lee se revisa: si algo vino roto o de una versión vieja, se usa el valor de siempre.
 
+import { OPCIONES_ARCHIVO, PAUSAS, PEDAZOS, type OpcionesArchivo } from './archivo.ts';
 import { SUMAS, type Suma } from './crc.ts';
 import type { Fin, Formato } from './envio.ts';
 import { PEDIDO_INICIAL, type FuncionPedido, type Pedido } from './modbus.ts';
@@ -36,6 +37,8 @@ export interface Ajustes {
   tramas: Tramas;
   /** El último pedido Modbus que se armó abajo. */
   modbus: Pedido;
+  /** Cómo se mandan los archivos. */
+  archivo: OpcionesArchivo;
 }
 
 export interface Comando {
@@ -85,6 +88,7 @@ export const AJUSTES_INICIALES: Ajustes = {
   duracionBreak: 250,
   tramas: TRAMAS_INICIALES,
   modbus: PEDIDO_INICIAL,
+  archivo: OPCIONES_ARCHIVO,
 };
 
 /** Cuántos puertos se pueden tener abiertos a la vez, cada uno en su pestaña. */
@@ -172,6 +176,15 @@ export function revisarAjustes(x: unknown): Ajustes {
     duracionBreak: uno(a.duracionBreak, DURACIONES_BREAK, ini.duracionBreak),
     tramas: revisarTramas(a.tramas),
     modbus: revisarPedido(a.modbus),
+    archivo: revisarArchivo(a.archivo),
+  };
+}
+
+function revisarArchivo(x: unknown): OpcionesArchivo {
+  const o = objeto(x);
+  return {
+    pedazo: uno(o.pedazo, PEDAZOS.map((p) => p.valor), OPCIONES_ARCHIVO.pedazo),
+    pausa: uno(o.pausa, PAUSAS, OPCIONES_ARCHIVO.pausa),
   };
 }
 

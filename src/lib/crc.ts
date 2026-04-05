@@ -106,3 +106,24 @@ export function conSuma(tipo: Suma, bytes: Uint8Array): Uint8Array {
   salida.set(suma, bytes.length);
   return salida;
 }
+
+let tablaCrc32: Uint32Array | null = null;
+
+/**
+ * El CRC-32 de zip y Ethernet, para comparar un archivo mandado con lo que dice la placa que recibió.
+ * Se puede sacar de a pedazos: crc32(b, crc32(a)) da lo mismo que el de a y b juntos.
+ */
+export function crc32(bytes: Uint8Array, anterior = 0): number {
+  if (!tablaCrc32) {
+    tablaCrc32 = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      tablaCrc32[n] = c >>> 0;
+    }
+  }
+  const tabla = tablaCrc32;
+  let c = ~anterior;
+  for (let i = 0; i < bytes.length; i++) c = tabla[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return ~c >>> 0;
+}

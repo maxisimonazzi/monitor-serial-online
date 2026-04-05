@@ -5,8 +5,9 @@
 // de todas las pestañas (los trae Monitor.vue): cada una muestra los de siempre y los de su perfil.
 import { computed, inject, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from 'vue';
 import { DURACIONES_BREAK, VELOCIDADES, velocidadValida, type Comando, type Perfil, type Vista } from '../lib/ajustes.ts';
+import { PAUSAS, PEDAZOS } from '../lib/archivo.ts';
 import { prepararEnvio } from '../lib/envio.ts';
-import { entero, leerHora, tamano } from '../lib/formato.ts';
+import { duracion, entero, leerHora, tamano } from '../lib/formato.ts';
 import { puedeGrabar } from '../lib/grabador.ts';
 import { Monitor, type Estado } from '../lib/monitor.ts';
 import { textoGga, textoRmc } from '../lib/nmea.ts';
@@ -63,6 +64,9 @@ const PESTANAS = [
   { valor: 'perfiles', texto: 'Perfiles' },
 ] as const;
 
+/** Los archivos más grandes que esto no se mandan: se leen enteros a la memoria antes de salir. */
+const ARCHIVO_MAXIMO = 64e6;
+
 const props = defineProps<{
   sesion: SesionVista;
   /** Es la pestaña de adelante: atiende Ctrl+F y cuenta como vistas las líneas que llegan. */
@@ -102,6 +106,11 @@ const avisoHora = ref('');
 const marcadores = reactive({ total: 0, actual: 0 });
 const grabacion = reactive({ activa: false, nombre: '', bytes: 0 });
 const sePuedeGrabar = ref(false);
+/** El archivo elegido que todavía no salió, y cómo va (o cómo terminó) el que se mandó. */
+const archivoElegido = ref<File | null>(null);
+const archivo = ref<Monitor['estadoArchivo']>(null);
+const verArchivo = ref(false);
+const campoArchivo = ref<HTMLInputElement | null>(null);
 
 const salida = ref<HTMLElement | null>(null);
 const lienzo = ref<HTMLCanvasElement | null>(null);
@@ -122,6 +131,9 @@ const conectado = computed(() => estado.value === 'conectado');
 const ocupado = computed(() => estado.value === 'abriendo' || estado.value === 'cerrando');
 const esperando = computed(() => estado.value === 'esperando');
 const hayEnCurso = computed(() => Object.keys(enCurso.value).length > 0);
+const mandandoArchivo = computed(() => archivo.value?.fase === 'mandando');
+/** Se puede mandar algo: conectado y sin un archivo saliendo. */
+const libre = computed(() => conectado.value && !mandandoArchivo.value);
 const vacio = computed(() => !hayDatos.value && !conectado.value && !esperando.value);
 /** Se corta en tramas binarias: la consola cuenta tramas en lugar de líneas. */
 const porTramas = computed(() => ['silencio', 'largo', 'modbus'].includes(ajustes.tramas.modo));
@@ -213,6 +225,7 @@ function actualizar(): void {
   if (ajustes.tramas.modo === 'nmea' && monitor.nmea.version !== versionGps) leerGps();
   props.sesion.hayDatos = r.n > 0;
   if (!props.activa) props.sesion.nuevas = Math.max(0, monitor.lineasTotales - lineasAlSalir);
+  if (verArchivo.value) archivo.value = monitor.estadoArchivo;
 }
 
 function leerGps(): void {
@@ -446,6 +459,76 @@ function parar(id: string): void {
 function pararTodo(): void {
   monitor?.pararTodo();
 }
+
+// ---------- Archivos ----------
+
+function pedirArchivo(): void {
+  campoArchivo.value?.click();
+}
+
+function alElegirArchivo(): void {
+  const f = campoArchivo.value?.files?.[0];
+  if (f) elegirArchivo(f);
+  // Así se puede volver a elegir el mismo archivo
+  if (campoArchivo.value) campoArchivo.value.value = '';
+}
+
+function elegirArchivo(f: File): void {
+  if (mandandoArchivo.value) return;
+  error.value = f.size > ARCHIVO_MAXIMO ? `«${f.name}» es muy grande: se mandan hasta ${tamano(ARCHIVO_MAXIMO)}` : f.size ? '' : `«${f.name}» está vacío`;
+  if (error.value) return;
+  archivoElegido.value = f;
+  verArchivo.value = true;
+}
+
+async function mandarArchivo(): Promise<void> {
+  const f = archivoElegido.value;
+  if (!f || !monitor || !libre.value) return;
+  let datos: Uint8Array;
+  try {
+    datos = new Uint8Array(await f.arrayBuffer());
+  } catch {
+    error.value = `No se pudo leer «${f.name}»`;
+    return;
+  }
+  archivoElegido.value = null;
+  const envio = monitor.enviarArchivo(f.name, datos, { ...ajustes.archivo });
+  actualizar();
+  await envio;
+  actualizar();
+}
+
+function cancelarArchivo(): void {
+  monitor?.cancelarArchivo();
+}
+
+function cerrarArchivo(): void {
+  archivoElegido.value = null;
+  verArchivo.value = false;
+}
+
+/** Soltar un archivo sobre la consola lo deja listo para mandar. */
+function alArrastrar(e: DragEvent): void {
+  if (!e.dataTransfer?.types.includes('Files')) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = libre.value ? 'copy' : 'none';
+}
+
+function alSoltar(e: DragEvent): void {
+  const f = e.dataTransfer?.files[0];
+  if (!f) return;
+  e.preventDefault();
+  if (libre.value) elegirArchivo(f);
+}
+
+const porcentaje = computed(() => (archivo.value?.total ? Math.floor((archivo.value.enviados * 100) / archivo.value.total) : 0));
+const faltaArchivo = computed(() => {
+  const a = archivo.value;
+  if (!a || a.velocidad <= 0 || a.enviados < 1) return '';
+  return duracion(((a.total - a.enviados) * 1000) / a.velocidad);
+});
+/** Con RTS/CTS, si hace rato que no sale nada es que la placa no está dejando mandar. */
+const frenadoPorPlaca = computed(() => mandandoArchivo.value && (archivo.value?.quieto ?? 0) > 1500);
 
 /** Solo en desarrollo con ?simular: el monitor de la pestaña de adelante, a mano desde la consola del navegador. */
 function exponer(): void {
@@ -687,7 +770,7 @@ onBeforeUnmount(() => {
       />
     </section>
 
-    <main class="trabajo">
+    <main class="trabajo" @dragover="alArrastrar" @drop="alSoltar">
       <div class="columna-consola">
         <section class="huella consola" data-ref="J1" aria-label="Consola">
           <!-- En el celular quedan la vista y buscar; lo demás va en el menú "⋯" -->
@@ -775,6 +858,10 @@ onBeforeUnmount(() => {
               <button type="button" :disabled="!hayDatos" @click="exportar">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
                 Exportar .txt
+              </button>
+              <button type="button" :disabled="!libre" @click="pedirArchivo">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L14 7" /></svg>
+                Mandar un archivo
               </button>
               <hr aria-hidden="true" />
               <button type="button" @click="limpiar">
@@ -1045,15 +1132,61 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
+        <input ref="campoArchivo" type="file" class="solo-lector" tabindex="-1" aria-hidden="true" @change="alElegirArchivo" />
+        <div v-if="verArchivo && (archivoElegido || archivo)" class="barra-archivo" role="group" aria-label="Mandar un archivo">
+          <template v-if="archivoElegido">
+            <span class="archivo-nombre" :title="archivoElegido.name">
+              <b>{{ archivoElegido.name }}</b> <span class="tam">{{ tamano(archivoElegido.size) }}</span>
+            </span>
+            <label class="dato">
+              De a
+              <select v-model="ajustes.archivo.pedazo" :title="PEDAZOS.find((p) => p.valor === ajustes.archivo.pedazo)?.titulo">
+                <option v-for="p in PEDAZOS" :key="p.valor" :value="p.valor" :title="p.titulo">{{ p.texto }}</option>
+              </select>
+            </label>
+            <label class="dato" title="Lo que se espera entre un pedazo y el siguiente, para placas que tardan en procesar (las que graban en la flash)">
+              Pausa
+              <select v-model.number="ajustes.archivo.pausa">
+                <option v-for="p in PAUSAS" :key="p" :value="p">{{ p ? duracion(p) : 'Sin pausa' }}</option>
+              </select>
+            </label>
+            <span class="empuje"></span>
+            <button class="boton boton-chico" type="button" :disabled="!libre" :title="libre ? 'Manda el archivo a la placa' : 'Conectá una placa para mandarlo'" @click="mandarArchivo">Mandar</button>
+            <button class="boton boton-sec boton-chico" type="button" @click="cerrarArchivo">Cancelar</button>
+          </template>
+          <template v-else-if="archivo">
+            <progress :value="archivo.enviados" :max="archivo.total" :aria-label="`Cuánto salió de ${archivo.nombre}`"></progress>
+            <span class="archivo-estado" role="status">
+              <template v-if="archivo.fase === 'mandando'">
+                <b>{{ porcentaje }} %</b> de «{{ archivo.nombre }}» · {{ tamano(archivo.enviados) }} de {{ tamano(archivo.total) }}
+                <template v-if="frenadoPorPlaca"> · <span class="aviso">{{ ajustes.opciones.flujo === 'hardware' ? 'la placa no deja mandar (CTS apagado)' : 'no sale nada' }}</span></template>
+                <template v-else-if="faltaArchivo"> · {{ tamano(Math.round(archivo.velocidad)) }}/s · falta {{ faltaArchivo }}</template>
+              </template>
+              <template v-else-if="archivo.fase === 'listo'">
+                Listo: «{{ archivo.nombre }}», {{ tamano(archivo.total) }} en {{ duracion(archivo.duracion) }} · CRC-32 <span class="mono">{{ archivo.crc }}</span>
+              </template>
+              <template v-else>
+                <span class="mal">{{ archivo.fase === 'cancelado' ? 'Se cortó' : 'No se pudo terminar' }}</span> «{{ archivo.nombre }}»: salieron {{ tamano(archivo.enviados) }} de {{ tamano(archivo.total) }}
+              </template>
+            </span>
+            <button v-if="archivo.fase === 'mandando'" class="boton boton-sec boton-chico" type="button" title="Corta el envío; lo que ya salió, salió" @click="cancelarArchivo">Cancelar</button>
+            <button v-else class="mini" type="button" title="Cerrar" aria-label="Cerrar" @click="cerrarArchivo">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+            </button>
+          </template>
+        </div>
+
         <BarraEnvio
           v-model:modo="ajustes.envio"
           v-model:fin="ajustes.fin"
           v-model:suma="ajustes.suma"
           v-model:eco="ajustes.eco"
           v-model:pedido="ajustes.modbus"
-          :conectado="conectado"
+          :conectado="libre"
+          :ocupado="mandandoArchivo ? 'Está saliendo un archivo' : ''"
           :hay-modbus="ajustes.tramas.modo === 'modbus'"
           @enviar="enviarBytes"
+          @archivo="pedirArchivo"
         />
       </div>
 
@@ -1118,7 +1251,7 @@ onBeforeUnmount(() => {
             v-if="pestana === 'comandos'"
             v-model="comandos"
             v-model:secuencias="secuencias"
-            :conectado="conectado"
+            :conectado="libre"
             :en-curso="enCurso"
             :perfiles="perfiles"
             :perfil="sesion.perfil"

@@ -62,6 +62,8 @@ export class Puerto {
   private lector: ReadableStreamDefaultReader<Uint8Array> | null = null;
   private lectura: Promise<void> | null = null;
   private escritura: Promise<void> = Promise.resolve();
+  /** El que está escribiendo ahora, para poder cortarlo si la placa no deja mandar. */
+  private escritor: WritableStreamDefaultWriter<Uint8Array> | null = null;
   private cerrando = false;
   private flujo: Opciones['flujo'] = 'none';
   abierto = false;
@@ -122,6 +124,8 @@ export class Puerto {
       // ya estaba cancelado
     }
     await this.lectura?.catch(() => {});
+    // Lo que no salió se descarta: si la placa no deja mandar (CTS apagado), cerrar no espera para siempre
+    await this.abortarEscritura();
     await this.escritura.catch(() => {});
     try {
       await this.port.close();
@@ -131,6 +135,11 @@ export class Puerto {
     enUso.delete(this.port);
     this.abierto = false;
     this.lectura = null;
+  }
+
+  /** Descarta lo que se está escribiendo (lo que ya entró al adaptador sale igual). */
+  async abortarEscritura(): Promise<void> {
+    await this.escritor?.abort().catch(() => {});
   }
 
   /** Cierra y vuelve a abrir con otras opciones: Web Serial no deja cambiarlas con el puerto abierto. */
@@ -147,9 +156,11 @@ export class Puerto {
     const tanda = this.escritura.then(async () => {
       if (!port?.writable) throw new Error('El puerto no está abierto');
       const escritor = port.writable.getWriter();
+      this.escritor = escritor;
       try {
         await escritor.write(bytes);
       } finally {
+        this.escritor = null;
         escritor.releaseLock();
       }
     });

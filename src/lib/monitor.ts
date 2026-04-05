@@ -4,11 +4,12 @@
 // Vue maneja los botones; lo que pasa muchas veces por segundo se hace acá, sin pasar por Vue.
 
 import { describirPuerto } from './adaptadores.ts';
+import { EnvioArchivo, PEDAZOS, textoCrc, type OpcionesArchivo } from './archivo.ts';
 import type { Vista } from './ajustes.ts';
 import { Busqueda } from './busqueda.ts';
 import { prepararEnvio } from './envio.ts';
 import { bajarArchivo, csvDeSeries, textoParaExportar } from './exportar.ts';
-import { nombreArchivo } from './formato.ts';
+import { duracion, entero, nombreArchivo, tamano } from './formato.ts';
 import { Grabador } from './grabador.ts';
 import { esTrama } from './modbus.ts';
 import { EstadoNmea } from './nmea.ts';
@@ -101,6 +102,8 @@ export class Monitor {
 
   /** Comandos que se repiten y secuencias que están corriendo, por id. */
   private readonly tareas = new Map<string, Tarea>();
+  /** El archivo que se está mandando (o el último que se mandó). */
+  private archivo: EnvioArchivo | null = null;
   private eco = true;
 
   /** Reglas que se dispararon mientras se guardaba lo que llegó: se atienden al terminar. */
@@ -159,6 +162,7 @@ export class Monitor {
   }
 
   destruir(): void {
+    this.archivo?.cancelar('se cerró la pestaña');
     for (const t of this.tareas.values()) {
       t.alTerminar = null;
       t.parar();
@@ -187,7 +191,10 @@ export class Monitor {
   private ponerEstado(estado: Estado): void {
     this.estado = estado;
     // Lo que se manda solo no sigue si se cierra el puerto (también al reabrirlo o si se va la placa)
-    if (estado !== 'conectado') this.pararTodo('se cerró el puerto');
+    if (estado !== 'conectado') {
+      this.pararTodo('se cerró el puerto');
+      this.archivo?.cancelar('se cerró el puerto');
+    }
     this.avisos.estado(estado);
   }
 
@@ -304,7 +311,8 @@ export class Monitor {
 
   /** Manda los bytes y, con eco, los muestra en la consola. Devuelve false si no se pudo. */
   async enviar(bytes: Uint8Array, eco = true): Promise<boolean> {
-    if (this.estado !== 'conectado' || bytes.length === 0) return false;
+    // Mientras sale un archivo no se mezcla nada en el medio
+    if (this.estado !== 'conectado' || bytes.length === 0 || this.mandandoArchivo) return false;
     if (eco) this.registro.agregarTx(bytes, ahora());
     else this.registro.contarTx(bytes.length);
     this.encenderLed('tx');
@@ -317,6 +325,72 @@ export class Monitor {
       this.pedirDibujo();
       return false;
     }
+  }
+
+  // ---------- Archivos ----------
+
+  get mandandoArchivo(): boolean {
+    return this.archivo?.fase === 'mandando';
+  }
+
+  /** Cómo va el archivo: null si no se mandó ninguno. */
+  get estadoArchivo() {
+    const a = this.archivo;
+    if (!a) return null;
+    const t = ahora();
+    return {
+      nombre: a.nombre,
+      total: a.total,
+      enviados: a.enviados,
+      fase: a.fase,
+      motivo: a.motivo,
+      crc: textoCrc(a.crc),
+      velocidad: a.velocidad(t),
+      /** Milisegundos desde que salió el último pedazo. */
+      quieto: a.fase === 'mandando' ? t - a.ultimoAvance : 0,
+      duracion: (a.fase === 'mandando' ? t : a.fin) - a.inicio,
+    };
+  }
+
+  /**
+   * Manda un archivo en pedazos, cada uno cuando salió el anterior. Lo que se repite solo se para antes,
+   * para que nada se mezcle en el medio. Termina cuando el archivo salió, se canceló o falló.
+   */
+  async enviarArchivo(nombre: string, datos: Uint8Array, opciones: OpcionesArchivo): Promise<void> {
+    if (this.estado !== 'conectado' || this.mandandoArchivo || datos.length === 0) return;
+    this.pararTodo('se empezó a mandar un archivo');
+    const envio = new EnvioArchivo(nombre, datos, opciones);
+    this.archivo = envio;
+    const como = opciones.pedazo === 'linea' ? 'línea por línea' : `en pedazos de ${PEDAZOS.find((p) => p.valor === opciones.pedazo)?.texto}`;
+    const pausa = opciones.pausa ? `, ${duracion(opciones.pausa)} entre uno y otro` : '';
+    this.registro.agregarAviso(`Mandando «${nombre}» (${tamano(datos.length)}) ${como}${pausa}`, ahora());
+    this.pedirDibujo();
+    await envio.mandar(
+      async (bytes) => {
+        if (this.estado !== 'conectado') throw new Error('se cerró el puerto');
+        await this.puerto.escribir(bytes);
+        this.registro.contarTx(bytes.length);
+        this.encenderLed('tx');
+      },
+      (ms) => esperar(relojDelNavegador(), ms),
+      ahora,
+    );
+    const salieron = `salieron ${tamano(envio.enviados)} de ${tamano(envio.total)}`;
+    if (envio.fase === 'listo') {
+      const segundos = duracion(envio.fin - envio.inicio);
+      const velocidad = tamano(Math.round(envio.velocidad(envio.fin)));
+      this.registro.agregarAviso(`Listo: «${nombre}», ${entero(envio.total)} bytes en ${segundos} (${velocidad}/s) · CRC-32 ${textoCrc(envio.crc)}`, ahora());
+    } else if (envio.fase === 'cancelado') {
+      this.registro.agregarAviso(`Se cortó «${nombre}»${envio.motivo ? ` (${envio.motivo})` : ''}: ${salieron}`, ahora(), !!envio.motivo);
+    } else this.registro.agregarAviso(`No se pudo terminar «${nombre}» (${envio.motivo}): ${salieron}`, ahora(), true);
+    this.pedirDibujo();
+  }
+
+  /** Corta el archivo que se está mandando; lo que está saliendo se descarta. */
+  cancelarArchivo(): void {
+    if (!this.mandandoArchivo) return;
+    this.archivo?.cancelar();
+    void this.puerto.abortarEscritura();
   }
 
   // ---------- Si la placa se desenchufa y vuelve ----------

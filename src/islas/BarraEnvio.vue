@@ -8,7 +8,7 @@ let historialCompartido: Historial | null = null;
 // La barra de abajo: lo que se le manda a la placa. Texto, texto con escapes, bytes en hex (con su suma
 // de control, si se elige una), tecla por tecla (para el REPL de MicroPython y los menús que esperan
 // una tecla) o, cortando en tramas Modbus, un pedido armado con sus campos. Tecla por tecla, en un
-// celular aparecen las teclas que su teclado no tiene (Esc, Tab, las flechas).
+// celular aparecen las teclas que su teclado no tiene (Esc, Tab, las flechas). El clip manda un archivo.
 import { computed, onMounted, ref, useId, watch } from 'vue';
 import { guardar, leer, revisarHistorial, type ModoEnvio } from '../lib/ajustes.ts';
 import { bytesDeSuma, SUMAS, type Suma } from '../lib/crc.ts';
@@ -19,13 +19,14 @@ import CamposModbus from './CamposModbus.vue';
 import Interruptor from './Interruptor.vue';
 import Segmentos from './Segmentos.vue';
 
-const props = defineProps<{ conectado: boolean; hayModbus: boolean }>();
+/** ocupado: por qué no se puede mandar aunque la placa esté conectada (por ejemplo, está saliendo un archivo). */
+const props = defineProps<{ conectado: boolean; hayModbus: boolean; ocupado?: string }>();
 const modo = defineModel<ModoEnvio>('modo', { required: true });
 const fin = defineModel<Fin>('fin', { required: true });
 const suma = defineModel<Suma>('suma', { required: true });
 const eco = defineModel<boolean>('eco', { required: true });
 const pedido = defineModel<Pedido>('pedido', { required: true });
-const emit = defineEmits<{ enviar: [bytes: Uint8Array, eco: boolean] }>();
+const emit = defineEmits<{ enviar: [bytes: Uint8Array, eco: boolean]; archivo: [] }>();
 const uid = useId();
 
 const MODOS_BASE: { valor: ModoEnvio; texto: string; titulo: string }[] = [
@@ -68,11 +69,12 @@ const vistaSuma = computed(() => {
   return typeof bytes === 'string' || !bytes.length ? '' : `+ ${textoHex(bytesDeSuma(suma.value, bytes))}`;
 });
 const ayuda = computed(() => {
+  if (props.ocupado) return props.ocupado;
   if (!props.conectado) return 'Conectá una placa para enviar';
   if (teclas.value) return 'Cada tecla va directo a la placa   ·   Ctrl+C corta, Ctrl+D reinicia';
   if (modo.value === 'hex') return 'Bytes en hex, por ejemplo 01 03 00 00 00 0A';
   if (modo.value === 'escapes') return 'Escribí y Enter   ·   \\r \\n \\t \\xFF se mandan como bytes';
-  return 'Escribí y Enter para enviar   ·   ↑ ↓ para lo que mandaste antes';
+  return 'Escribí y Enter   ·   ↑ ↓ lo que mandaste antes';
 });
 
 onMounted(() => {
@@ -203,6 +205,16 @@ defineExpose({ enfocar: () => campo.value?.focus() });
     </template>
     <template v-if="!teclas">
       <Interruptor v-model="eco" texto="Eco" titulo="Mostrar en la consola lo que mandás. Apagalo si la placa ya lo repite." />
+      <button
+        class="boton boton-sec archivo solo-ancho"
+        type="button"
+        :disabled="!conectado"
+        aria-label="Mandar un archivo"
+        title="Manda un archivo a la placa, en pedazos (también lo podés soltar sobre la consola)"
+        @click="emit('archivo')"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L14 7" /></svg>
+      </button>
       <button class="boton" type="submit" :disabled="!conectado || !!problema">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
         Enviar
