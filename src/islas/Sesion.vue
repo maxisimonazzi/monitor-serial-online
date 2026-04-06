@@ -550,10 +550,16 @@ onMounted(async () => {
   velocidadTexto.value = String(ajustes.opciones.baudios);
   sePuedeGrabar.value = puedeGrabar();
 
-  // Solo en desarrollo: ?simular pone un puerto de mentira para probar sin placa
+  // Solo en desarrollo: ?simular pone placas de mentira para probar sin placa, y acomoda la primera
+  // pestaña para la placa elegida
   if (import.meta.env.DEV) {
     const pedido = new URLSearchParams(location.search);
-    if (pedido.has('simular')) (await import('../dev/puerto-simulado.ts')).instalar(pedido.get('simular') ?? '');
+    if (pedido.has('simular')) {
+      const simulador = await import('../dev/puerto-simulado.ts');
+      const modo = pedido.get('simular') ?? '';
+      simulador.instalar(modo);
+      if (props.numero === 1 && simulador.preajustar(modo, ajustes)) velocidadTexto.value = String(ajustes.opciones.baudios);
+    }
   }
 
   monitor = new Monitor({

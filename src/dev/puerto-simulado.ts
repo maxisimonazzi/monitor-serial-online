@@ -15,8 +15,15 @@
 // que se reescribe con CR (como esptool, pip o un firmware que no quiere llenar la pantalla); cada
 // tanto ese renglón queda y abajo sale un aviso.
 // Lo que contestan sale de a pedazos, al ritmo de la velocidad elegida, como lo entrega un adaptador
-// USB. No entra en la compilación de producción.
-import { conSuma, valorSuma } from '../lib/crc.ts';
+// USB, y lo que se les manda tarda en salir lo que tardaría por la línea.
+//
+// Hay varias placas enchufadas a la vez, para probar varios puertos: la del modo elegido y, detrás, las
+// de los otros modos (cada una con otro adaptador USB). Conectar en otra pestaña agarra la primera libre.
+// La del horno (y la de terminal) entienden "recibir 1048576": esperan esa cantidad de bytes sin
+// buscar líneas y al final dicen cuántos llegaron, en cuánto tiempo y su CRC-32, para probar el envío
+// de archivos. No entra en la compilación de producción.
+import type { Ajustes } from '../lib/ajustes.ts';
+import { conSuma, crc32, valorSuma } from '../lib/crc.ts';
 
 const cod = new TextEncoder();
 
@@ -26,7 +33,8 @@ const REGISTROS = 256;
 const BOBINAS = 16;
 const ENTRADAS = 8;
 
-export function instalar(modo: string): void {
+/** Una placa de mentira con su puerto. `info` son los números USB de su adaptador. */
+function crearPlaca(modo: string, info: SerialPortInfo, serial: EventTarget) {
   const rapido = modo === 'rapido';
   const soloModbus = modo === 'modbus';
   const gps = modo === 'gps';
@@ -58,6 +66,15 @@ export function instalar(modo: string): void {
   let ocupadaHasta = 0;
   /** Para probar: la próxima respuesta Modbus sale con un bit cambiado. */
   let romperProxima = false;
+  /** Con "recibir N": los bytes que faltan, los que llegaron, su CRC-32 y desde cuándo. */
+  let porRecibir = 0;
+  let recibidos = 0;
+  let crcRecibido = 0;
+  let inicioRecibir = 0;
+  let relojRecibir = 0;
+  let abierto = false;
+  let escritura: WritableStream<Uint8Array> | null = null;
+  let crearEscritura: (() => WritableStream<Uint8Array>) | null = null;
 
   const emitir = (s: string) => controlador?.enqueue(cod.encode(s));
   /**
@@ -301,6 +318,33 @@ export function instalar(modo: string): void {
     return true;
   };
 
+  /** Lo que tarda en salir por la línea: la escritura termina recién entonces, como con un adaptador. */
+  const esperarLinea = (n: number) => new Promise<void>((listo) => setTimeout(listo, n * msPorByte));
+  const terminarRecibir = (texto: string) => {
+    clearTimeout(relojRecibir);
+    porRecibir = 0;
+    emitir(texto);
+  };
+  const recibirBytes = (b: Uint8Array) => {
+    const n = Math.min(b.length, porRecibir);
+    crcRecibido = crc32(b.subarray(0, n), crcRecibido);
+    recibidos += n;
+    porRecibir -= n;
+    clearTimeout(relojRecibir);
+    if (porRecibir === 0) {
+      const s = ((performance.now() - inicioRecibir) / 1000).toFixed(1);
+      terminarRecibir(`\x1b[0;32mI (${ms}) recibir: llegaron ${recibidos} bytes en ${s} s, CRC-32 ${crcRecibido.toString(16).toUpperCase().padStart(8, '0')}\x1b[0m\r\n`);
+    } else relojRecibir = window.setTimeout(() => terminarRecibir(`\x1b[0;31mE (${ms}) recibir: se cortó, llegaron ${recibidos} bytes y faltan ${porRecibir}\x1b[0m\r\n`), 3000);
+  };
+  const empezarRecibir = (n: number) => {
+    porRecibir = n;
+    recibidos = 0;
+    crcRecibido = 0;
+    inicioRecibir = performance.now();
+    emitir(`\x1b[0;32mI (${ms}) recibir: espero ${n} bytes\x1b[0m\r\n`);
+    relojRecibir = window.setTimeout(() => terminarRecibir(`\x1b[0;31mE (${ms}) recibir: no llegó nada\x1b[0m\r\n`), 30_000);
+  };
+
   const arrancar = () => {
     clearInterval(reloj);
     olvidarDemoradas();
@@ -325,6 +369,7 @@ export function instalar(modo: string): void {
       let avance = 0;
       let vueltas = 0;
       reloj = window.setInterval(() => {
+        if (porRecibir) return;
         if (avance <= 100) {
           // La barra vuelve al principio del renglón y lo escribe de nuevo, más llena
           const lleno = Math.round(avance / 5);
@@ -344,6 +389,8 @@ export function instalar(modo: string): void {
     emitir('\x1b[0;32mI (31) boot: ESP-IDF v5.3.2 2nd stage bootloader\x1b[0m\r\n');
     emitir('\x1b[0;33mW (415) wifi: sin credenciales guardadas, sigo sin red\x1b[0m\r\n');
     reloj = window.setInterval(() => {
+      // Mientras recibe un archivo no escribe nada más
+      if (porRecibir) return;
       if (rapido) for (let i = 0; i < 30; i++) emitir(paso());
       else emitir(paso());
     }, rapido ? 10 : 500);
@@ -351,9 +398,9 @@ export function instalar(modo: string): void {
 
   const puerto = Object.assign(new EventTarget(), {
     readable: null as ReadableStream<Uint8Array> | null,
-    writable: null as WritableStream<Uint8Array> | null,
-    getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }),
+    getInfo: () => info,
     async open(op: SerialOptions) {
+      if (abierto) throw new DOMException('The port is already open.', 'InvalidStateError');
       puerto.readable = nuevaLectura();
       if (!enchufado) throw new DOMException('Failed to open serial port.', 'NetworkError');
       const bits = 1 + (op.dataBits ?? 8) + (op.parity && op.parity !== 'none' ? 1 : 0) + (op.stopBits ?? 1);
@@ -361,63 +408,86 @@ export function instalar(modo: string): void {
       puerto.readable = nuevaLectura();
       let pendiente = '';
       let crAntes = false;
-      puerto.writable = new WritableStream<Uint8Array>({
-        write(pedazo) {
-          if (binario) return;
-          if (!repl && !cipsend && !gps && tramaModbus(pedazo)) return;
-          for (const b of pedazo) {
-            if (repl) {
-              alRepl(b);
-              continue;
-            }
-            // El LF de un CR LF no es otra línea
-            if (b === 10 && crAntes) {
-              crAntes = false;
-              continue;
-            }
-            if (cipsend > 0) {
-              // Los bytes de un AT+CIPSEND van tal cual, sin buscar fin de línea
-              crAntes = false;
-              if (--cipsend === 0) despues(20, `\r\nRecv ${cipsendTotal} bytes\r\n\r\nSEND OK\r\n`);
-              continue;
-            }
-            crAntes = b === 13;
-            if (b === 3 && !gps) {
-              // Ctrl+C: se corta el programa y queda el REPL
-              clearInterval(reloj);
-              repl = true;
-              pendiente = '';
-              emitir('\r\nTraceback (most recent call last):\r\n  File "main.py", line 42, in <module>\r\nKeyboardInterrupt: \r\n>>> ');
-              continue;
-            }
-            const c = String.fromCharCode(b);
-            if (c !== '\r' && c !== '\n') {
-              pendiente += c;
-              continue;
-            }
-            const l = new TextDecoder().decode(Uint8Array.from(pendiente, (x) => x.charCodeAt(0))).trim();
-            pendiente = '';
-            if (gps) {
-              comandoGps(l);
-              continue;
-            }
-            const m = /^setpoint\s+(-?\d+(?:\.\d+)?)$/.exec(l);
-            if (m) {
-              sp = Number(m[1]);
-              emitir(`\x1b[0;32mI (${ms}) pid: setpoint = ${sp.toFixed(1)} °C\x1b[0m\r\n`);
-            } else if (comandoAt(l)) {
-              // contestó como un ESP con firmware AT
-            } else if (l) emitir(`\x1b[0;31mE (${ms}) consola: no conozco "${l}"\x1b[0m\r\n`);
+      // Como en Web Serial: si se corta una escritura (abort), el puerto da otra nueva
+      crearEscritura = () =>
+        new WritableStream<Uint8Array>({
+          write: (pedazo) => escribir(pedazo),
+          abort: () => void (escritura = null),
+        });
+      escritura = null;
+      abierto = true;
+      const escribir = (pedazo: Uint8Array) => {
+        const linea = esperarLinea(pedazo.length);
+        if (porRecibir) {
+          recibirBytes(pedazo);
+          return linea;
+        }
+        if (binario) return linea;
+        if (!repl && !cipsend && !gps && tramaModbus(pedazo)) return linea;
+        for (let i = 0; i < pedazo.length; i++) {
+          // Lo que viene después de "recibir N" en la misma tanda ya es el archivo
+          if (porRecibir) {
+            recibirBytes(pedazo.subarray(i));
+            break;
           }
-        },
-      });
+          const b = pedazo[i];
+          if (repl) {
+            alRepl(b);
+            continue;
+          }
+          // El LF de un CR LF no es otra línea
+          if (b === 10 && crAntes) {
+            crAntes = false;
+            continue;
+          }
+          if (cipsend > 0) {
+            // Los bytes de un AT+CIPSEND van tal cual, sin buscar fin de línea
+            crAntes = false;
+            if (--cipsend === 0) despues(20, `\r\nRecv ${cipsendTotal} bytes\r\n\r\nSEND OK\r\n`);
+            continue;
+          }
+          crAntes = b === 13;
+          if (b === 3 && !gps) {
+            // Ctrl+C: se corta el programa y queda el REPL
+            clearInterval(reloj);
+            repl = true;
+            pendiente = '';
+            emitir('\r\nTraceback (most recent call last):\r\n  File "main.py", line 42, in <module>\r\nKeyboardInterrupt: \r\n>>> ');
+            continue;
+          }
+          const c = String.fromCharCode(b);
+          if (c !== '\r' && c !== '\n') {
+            pendiente += c;
+            continue;
+          }
+          const l = new TextDecoder().decode(Uint8Array.from(pendiente, (x) => x.charCodeAt(0))).trim();
+          pendiente = '';
+          if (gps) {
+            comandoGps(l);
+            continue;
+          }
+          const m = /^setpoint\s+(-?\d+(?:\.\d+)?)$/.exec(l);
+          const r = /^recibir\s+(\d{1,9})$/.exec(l);
+          if (r) empezarRecibir(Math.max(1, Math.min(64e6, Number(r[1]))));
+          else if (m) {
+            sp = Number(m[1]);
+            emitir(`\x1b[0;32mI (${ms}) pid: setpoint = ${sp.toFixed(1)} °C\x1b[0m\r\n`);
+          } else if (comandoAt(l)) {
+            // contestó como un ESP con firmware AT
+          } else if (l) emitir(`\x1b[0;31mE (${ms}) consola: no conozco "${l}"\x1b[0m\r\n`);
+        }
+        return linea;
+      };
       arrancar();
     },
     async close() {
       clearInterval(reloj);
+      clearTimeout(relojRecibir);
+      porRecibir = 0;
       olvidarDemoradas();
+      abierto = false;
+      escritura = null;
       puerto.readable = null;
-      puerto.writable = null;
     },
     async setSignals(s: SerialOutputSignals) {
       if (s.break === true) inicioBreak = performance.now();
@@ -482,14 +552,20 @@ export function instalar(modo: string): void {
       start: (c) => void (controlador = c),
       cancel: () => void (controlador = null),
     });
-  Object.assign(window, {
+  Object.defineProperty(puerto, 'writable', {
+    get: () => (abierto && crearEscritura ? (escritura ??= crearEscritura()) : null),
+  });
+  const ayudas = {
     desenchufar() {
       enchufado = false;
       clearInterval(reloj);
+      clearTimeout(relojRecibir);
+      porRecibir = 0;
       olvidarDemoradas();
       controlador?.error(new DOMException('The device has been lost.', 'NetworkError'));
+      abierto = false;
+      escritura = null;
       puerto.readable = null;
-      puerto.writable = null;
     },
     enchufar() {
       enchufado = true;
@@ -505,11 +581,87 @@ export function instalar(modo: string): void {
     romperRespuesta() {
       romperProxima = true;
     },
-  });
+  };
+  return { modo, puerto: puerto as unknown as SerialPort, ayudas, enchufada: () => enchufado, abierta: () => abierto };
+}
 
-  const serial = Object.assign(new EventTarget(), {
-    getPorts: async () => (enchufado ? [puerto as unknown as SerialPort] : []),
-    requestPort: async () => puerto as unknown as SerialPort,
+/** Las placas que se pueden simular, con el adaptador USB de cada una. */
+const PLACAS: { modo: string; info: SerialPortInfo }[] = [
+  { modo: '', info: { usbVendorId: 0x1a86, usbProductId: 0x7523 } },
+  { modo: 'gps', info: { usbVendorId: 0x10c4, usbProductId: 0xea60 } },
+  { modo: 'modbus', info: { usbVendorId: 0x0403, usbProductId: 0x6001 } },
+  { modo: 'binario', info: { usbVendorId: 0x2e8a, usbProductId: 0x000a } },
+  { modo: 'terminal', info: { usbVendorId: 0x1a86, usbProductId: 0x55d4 } },
+];
+
+let instalado = false;
+
+/**
+ * Pone las placas de mentira en lugar del puerto serie. La primera es la del modo pedido (con el
+ * adaptador de siempre, un CH340); las demás vienen detrás. Desde la consola del navegador:
+ * desenchufar(2), enchufar(2), errorDeTrama(), ruido(5) y romperRespuesta() prueban esos caminos sin
+ * placa (el número es la placa, en el orden en que se conectaron; sin número, la primera).
+ */
+export function instalar(modo: string): void {
+  if (instalado) return;
+  instalado = true;
+  const serial = new EventTarget();
+  const principal = modo === 'rapido' ? '' : modo;
+  const orden = [{ modo, info: PLACAS[0].info }, ...PLACAS.filter((p) => p.modo !== principal).map((p, i) => ({ modo: p.modo, info: PLACAS[i + 1].info }))];
+  const placas = orden.map((p) => crearPlaca(p.modo, p.info, serial));
+  const placa = (n = 1) => placas[Math.max(0, Math.min(placas.length - 1, n - 1))].ayudas;
+  Object.assign(window, {
+    desenchufar: (n?: number) => placa(n).desenchufar(),
+    enchufar: (n?: number) => placa(n).enchufar(),
+    errorDeTrama: (n?: number) => placa(n).errorDeTrama(),
+    ruido: (cuantos?: number, n?: number) => placa(n).ruido(cuantos),
+    romperRespuesta: (n?: number) => placa(n).romperRespuesta(),
+    placas: placas.map((p, i) => `${i + 1}: ${p.modo || 'horno'}`),
+  });
+  Object.assign(serial, {
+    getPorts: async () => placas.filter((p) => p.enchufada()).map((p) => p.puerto),
+    // El navegador muestra la lista y se elige; acá se agarra la primera que no está abierta
+    requestPort: async () => (placas.find((p) => p.enchufada() && !p.abierta()) ?? placas[0]).puerto,
   });
   Object.defineProperty(navigator, 'serial', { value: serial, configurable: true });
+}
+
+/**
+ * Cómo se tiene que ver cada placa: al abrir con otro ?simular, la primera pestaña se acomoda sola
+ * (Modbus en tramas Modbus y con el envío armado, el GPS en NMEA a 9600, el sensor binario en binario
+ * con los float32 a la derecha). Se aplica solo cuando cambia el modo, para no pisar lo que se toque.
+ */
+export function preajustar(modo: string, a: Ajustes): boolean {
+  const clave = 'monitor-serie:simulador';
+  try {
+    if (localStorage.getItem(clave) === modo) return false;
+    localStorage.setItem(clave, modo);
+  } catch {
+    return false;
+  }
+  const texto = () => {
+    a.vista = 'texto';
+    if (a.envio === 'modbus' || a.envio === 'hex') a.envio = 'texto';
+    if (a.tramas.leer === 'modbus') a.tramas.leer = 'ascii';
+  };
+  if (modo === 'modbus') {
+    Object.assign(a.opciones, { baudios: 9600, paridad: 'even' });
+    Object.assign(a.tramas, { modo: 'modbus', leer: 'modbus' });
+    a.vista = 'hex';
+    a.envio = 'modbus';
+  } else if (modo === 'gps') {
+    Object.assign(a.opciones, { baudios: 9600, paridad: 'none' });
+    a.tramas.modo = 'nmea';
+    texto();
+  } else if (modo === 'binario') {
+    Object.assign(a.opciones, { baudios: 115200, paridad: 'none' });
+    Object.assign(a.tramas, { modo: 'silencio', silencio: 0, leer: 'f32', orden: 'le' });
+    a.vista = 'bin';
+    a.envio = 'hex';
+  } else {
+    Object.assign(a.opciones, { baudios: 115200, paridad: 'none' });
+    a.tramas.modo = modo === 'terminal' ? 'terminal' : 'lineas';
+    texto();
+  }
+  return true;
 }
