@@ -43,6 +43,16 @@ npm run dev
 - **Para publicarlo:** `npm run build` deja el sitio estático en `dist/`. Con `BASE_PATH=/carpeta` se compila para una subcarpeta.
 - **Con Docker:** copiá `.env.example` a `.env` y corré `docker compose up -d --build`. El sitio queda en `http://127.0.0.1:8084`, servido por nginx. Fuera de `localhost` Web Serial pide HTTPS, así que para usarlo desde otra máquina hace falta un proxy con HTTPS adelante.
 
+## Pruebas
+
+Desde la raíz del repositorio:
+
+```bash
+npm test
+```
+
+Corre las pruebas del núcleo con el `node --test` de Node, sin dependencias. Comparan las sumas de control con los valores de sus especificaciones y revisan Modbus RTU, NMEA, el corte en líneas y en tramas, los escapes de la terminal, el envío en hex y lo que se exporta. No tocan el navegador ni el puerto: lo que se ve en pantalla se prueba con la placa simulada.
+
 ## Atribuciones
 
 - [Astro](https://astro.build/) arma el sitio y [Vue](https://vuejs.org/) maneja la interfaz. Los dos tienen licencia MIT.
