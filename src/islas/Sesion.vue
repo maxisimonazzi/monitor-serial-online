@@ -3,7 +3,7 @@
 // controles y lo que se ve cuatro veces por segundo (contadores, series); la consola, el gráfico y los
 // LEDs los mueve Monitor (lib/monitor.ts) sin pasar por Vue. Los comandos, las reglas y los perfiles son
 // de todas las pestañas (los trae Monitor.vue): cada una muestra los de siempre y los de su perfil.
-import { computed, inject, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from 'vue';
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from 'vue';
 import { DURACIONES_BREAK, VELOCIDADES, velocidadValida, type Comando, type Perfil, type Vista } from '../lib/ajustes.ts';
 import { PAUSAS, PEDAZOS } from '../lib/archivo.ts';
 import { prepararEnvio } from '../lib/envio.ts';
@@ -93,6 +93,9 @@ const series = ref<{ nombre: string; visible: boolean; ultimo: string; color: st
 const hayDatos = ref(false);
 const velocidadTexto = ref(String(ajustes.opciones.baudios));
 const velocidadMala = ref(false);
+/** La velocidad va a mano cuando no es una de la lista o cuando se eligió «Otra…». */
+const velocidadAMano = ref(!VELOCIDADES.includes(ajustes.opciones.baudios));
+const campoVelocidad = ref<HTMLInputElement | null>(null);
 const gps = reactive({ gga: null as ReturnType<typeof textoGga> | null, rmc: null as ReturnType<typeof textoRmc> | null, mal: 0 });
 const cuentaModbus = reactive({ tramas: 0, malas: 0, excepciones: 0 });
 
@@ -282,11 +285,32 @@ function aplicarVelocidad(): void {
   ajustes.opciones.baudios = n;
 }
 
-function alEscribirVelocidad(e: Event): void {
+/** Lo que muestra el desplegable: la velocidad si está en la lista, u «Otra…» si va a mano. */
+const velocidadElegida = computed({
+  get: () => (velocidadAMano.value || !VELOCIDADES.includes(ajustes.opciones.baudios) ? 'otra' : String(ajustes.opciones.baudios)),
+  set: (v: string) => {
+    velocidadMala.value = false;
+    if (v === 'otra') {
+      // Aparece el campo con la velocidad de ahora, listo para escribir encima
+      velocidadAMano.value = true;
+      velocidadTexto.value = String(ajustes.opciones.baudios);
+      void nextTick(() => {
+        campoVelocidad.value?.focus();
+        campoVelocidad.value?.select();
+      });
+      return;
+    }
+    velocidadAMano.value = false;
+    velocidadTexto.value = v;
+    ajustes.opciones.baudios = Number(v);
+  },
+});
+
+/** Pone en pantalla la velocidad de los ajustes, al cargar un perfil o lo guardado. */
+function mostrarVelocidad(): void {
+  velocidadTexto.value = String(ajustes.opciones.baudios);
+  velocidadAMano.value = !VELOCIDADES.includes(ajustes.opciones.baudios);
   velocidadMala.value = false;
-  // Elegir de la lista desplegable cuenta como confirmar
-  const tipo = (e as InputEvent).inputType;
-  if (tipo === undefined || tipo === 'insertReplacementText') aplicarVelocidad();
 }
 
 function resetear(): void {
@@ -312,8 +336,7 @@ function cargarPerfil(p: Perfil): void {
   ajustes.suma = p.suma;
   ajustes.eco = p.eco;
   Object.assign(ajustes.tramas, p.tramas);
-  velocidadTexto.value = String(p.opciones.baudios);
-  velocidadMala.value = false;
+  mostrarVelocidad();
   // Desde ahora, en esta pestaña valen los comandos y las reglas de este perfil
   props.sesion.perfil = p.id;
 }
@@ -547,7 +570,7 @@ onMounted(async () => {
     props.sesion.perfil = g.perfil;
     props.sesion.cargada = true;
   }
-  velocidadTexto.value = String(ajustes.opciones.baudios);
+  mostrarVelocidad();
   sePuedeGrabar.value = puedeGrabar();
 
   // Solo en desarrollo: ?simular pone placas de mentira para probar sin placa, y acomoda la primera
@@ -558,7 +581,7 @@ onMounted(async () => {
       const simulador = await import('../dev/puerto-simulado.ts');
       const modo = pedido.get('simular') ?? '';
       simulador.instalar(modo);
-      if (props.numero === 1 && simulador.preajustar(modo, ajustes)) velocidadTexto.value = String(ajustes.opciones.baudios);
+      if (props.numero === 1 && simulador.preajustar(modo, ajustes)) mostrarVelocidad();
     }
   }
 
@@ -710,25 +733,36 @@ onBeforeUnmount(() => {
 
       <span class="separador" aria-hidden="true"></span>
 
-      <label class="control">
-        Velocidad
-        <input
-          v-model="velocidadTexto"
-          class="numero"
-          :list="`${uid}-velocidades`"
-          inputmode="numeric"
-          autocomplete="off"
-          :aria-invalid="velocidadMala"
-          :title="velocidadMala ? 'Escribí un número entero de baudios, por ejemplo 115200' : 'Baudios. Cambiarla con el puerto abierto lo cierra y lo vuelve a abrir.'"
-          :disabled="ocupado"
-          @input="alEscribirVelocidad"
-          @change="aplicarVelocidad"
-          @keydown.enter.prevent="aplicarVelocidad"
-        />
-      </label>
-      <datalist :id="`${uid}-velocidades`">
-        <option v-for="v in VELOCIDADES" :key="v" :value="v"></option>
-      </datalist>
+      <div class="control">
+        <label :for="`${uid}-velocidad`">Velocidad</label>
+        <div class="velocidad">
+          <select
+            :id="`${uid}-velocidad`"
+            v-model="velocidadElegida"
+            class="numero"
+            title="Baudios. Cambiarla con el puerto abierto lo cierra y lo vuelve a abrir."
+            :disabled="ocupado"
+          >
+            <option v-for="v in VELOCIDADES" :key="v" :value="String(v)">{{ v }}</option>
+            <option value="otra">Otra…</option>
+          </select>
+          <input
+            v-if="velocidadElegida === 'otra'"
+            ref="campoVelocidad"
+            v-model="velocidadTexto"
+            class="numero"
+            inputmode="numeric"
+            autocomplete="off"
+            aria-label="Otra velocidad, en baudios"
+            :aria-invalid="velocidadMala"
+            :title="velocidadMala ? 'Escribí un número entero de baudios, por ejemplo 115200' : 'Los baudios, a mano. Se usan al apretar Enter o al salir del campo.'"
+            :disabled="ocupado"
+            @input="velocidadMala = false"
+            @change="aplicarVelocidad"
+            @keydown.enter.prevent="aplicarVelocidad"
+          />
+        </div>
+      </div>
 
       <div class="control">
         Datos
