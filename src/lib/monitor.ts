@@ -757,6 +757,8 @@ export class Monitor {
   limpiar(): void {
     this.grabador.alLimpiar();
     this.registro.limpiar();
+    // Con la consola vacía no hay nada que mirar quieto: sigue lo que llegue
+    this.consola?.seguir();
     this.consola?.quitarMarcadores();
     this.series.limpiar();
     this.nmea.limpiar();

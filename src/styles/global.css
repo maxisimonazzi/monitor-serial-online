@@ -435,7 +435,6 @@ button, input, select { font: inherit; color: inherit; }
   box-shadow: inset 3px 0 0 var(--regla, transparent);
 }
 .f:hover { background: color-mix(in srgb, var(--silk) 4%, transparent); }
-.f.vacia:hover { background: none; }
 .f > span { overflow: hidden; }
 .f .h { color: var(--silk-3); font-variant-numeric: tabular-nums; }
 .f .d { color: var(--silk-3); user-select: none; }
@@ -445,8 +444,8 @@ button, input, select { font: inherit; color: inherit; }
 .f.aviso.error, .f.aviso.error .d { color: var(--error); }
 .f.ma { background: color-mix(in srgb, var(--gold) 10%, transparent); }
 /* Marcadores: un pad dorado en el margen. Tocar la hora (o donde iría) pone o saca uno */
-.f:not(.vacia) > .h, .f:not(.vacia) > .d { cursor: pointer; }
-.f.mk::before, .f:not(.vacia):has(> .h:hover, > .d:hover)::before {
+.f > .h, .f > .d { cursor: pointer; }
+.f.mk::before, .f:has(> .h:hover, > .d:hover)::before {
   content: ""; position: absolute; top: calc(50% - 5px); left: max(4px, calc(var(--f-izq) / 2 - 3px));
   width: 6px; height: 10px; border-radius: 1px; background: var(--gold);
 }
@@ -798,7 +797,7 @@ button, input, select { font: inherit; color: inherit; }
   .barra-tramas, .barra-buscar { padding-left: 14px; padding-right: 10px; }
   .pie-consola { padding-left: 14px; }
   .salida { --fila: 20px; --f-izq: 8px; --f-der: 4px; font-size: 0.75rem; }
-  .f.mk::before, .f:not(.vacia):has(> .h:hover, > .d:hover)::before { left: 1px; width: 5px; }
+  .f.mk::before, .f:has(> .h:hover, > .d:hover)::before { left: 1px; width: 5px; }
   .envio { flex-wrap: wrap; }
   .campo-envio { flex-basis: 100%; }
 }

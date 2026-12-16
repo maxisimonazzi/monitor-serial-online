@@ -34,6 +34,8 @@ const ANCHO_MODBUS = 56;
 
 /** Más alto que esto, el navegador no deja crecer una caja (Firefox corta cerca de 17 millones de píxeles). */
 const ALTO_MAXIMO = 8_000_000;
+/** Cuánto después del último paso se da por terminado un movimiento del usuario (la ruedita, la barra). */
+const FIN_MOVIMIENTO = 150;
 /** Las columnas de una fila: hora, dirección, texto, posición, bytes y ASCII. */
 const PARTES = ['h', 'd', 'x', 'o', 'b', 'a'] as const;
 
@@ -107,6 +109,11 @@ export class VistaConsola {
   private scrollPropio = -1;
   private pedido = 0;
   private siguiendo = true;
+  /** El usuario está moviendo la consola: mientras tanto no se la lleva al final (ver alScroll). */
+  private moviendo = false;
+  private relojMovimiento = 0;
+  /** Hasta dónde se podía bajar cuando el usuario empezó a moverla. */
+  private finAlEmpezar = 0;
   private filtrando = false;
   /** La línea elegida con ↑ ↓ en la búsqueda (-1 si ninguna). */
   private actual = -1;
@@ -145,6 +152,7 @@ export class VistaConsola {
     );
 
     caja.addEventListener('scroll', this.alScroll, { passive: true });
+    caja.addEventListener('wheel', this.alGirarRueda, { passive: true });
     this.capa.addEventListener('click', this.alTocar);
     caja.addEventListener('keydown', this.alTeclear);
     document.addEventListener('selectionchange', this.alSeleccionar);
@@ -156,11 +164,13 @@ export class VistaConsola {
 
   destruir(): void {
     this.caja.removeEventListener('scroll', this.alScroll);
+    this.caja.removeEventListener('wheel', this.alGirarRueda);
     this.capa.removeEventListener('click', this.alTocar);
     this.caja.removeEventListener('keydown', this.alTeclear);
     document.removeEventListener('selectionchange', this.alSeleccionar);
     this.observador.disconnect();
     if (this.pedido) cancelAnimationFrame(this.pedido);
+    clearTimeout(this.relojMovimiento);
   }
 
   get estaSiguiendo(): boolean {
@@ -575,13 +585,49 @@ export class VistaConsola {
     this.irAFila(Math.max(0, fila - 3));
   }
 
+  // Lo que mueve el usuario. El navegador lo lleva de a pasos (la ruedita suave pasa por varias posiciones
+  // antes de llegar), así que se mira para dónde va: subir deja de seguir lo último, bajar hasta el final
+  // vuelve a seguirlo y bajar sin llegar no cambia nada. Un pasito para arriba (menos de media fila) tampoco:
+  // al terminar, si seguía, vuelve al final. Mientras se mueve no se la lleva al final, que sería pelearle
+  // el movimiento al navegador y la consola temblaría. El final que cuenta es el de cuando empezó a
+  // moverla: si mientras baja llegan líneas, la ruedita se queda donde estaba el final y alcanza con eso.
   private alScroll = (): void => {
-    if (Math.abs(this.caja.scrollTop - this.scrollPropio) >= 1) {
+    const top = this.caja.scrollTop;
+    if (Math.abs(top - this.scrollPropio) >= 1) {
+      this.marcarMovimiento();
       const max = this.caja.scrollHeight - this.caja.clientHeight;
-      this.cambiarSeguimiento(this.caja.scrollTop >= max - this.alto / 2);
+      const alFinal = top >= Math.min(max, this.finAlEmpezar) - this.alto / 2;
+      if (top < this.scrollPropio) {
+        if (!alFinal) this.cambiarSeguimiento(false);
+      } else if (alFinal) this.cambiarSeguimiento(true);
     }
     this.pedirDibujo();
   };
+
+  /**
+   * La ruedita para abajo con lo último a menos de un giro: vuelve a seguirlo. Anda también cuando ya está
+   * al final y no hay para dónde bajar (por ejemplo, después de que una regla la pausó).
+   */
+  private alGirarRueda = (e: WheelEvent): void => {
+    if (this.siguiendo || e.deltaY <= 0 || e.ctrlKey) return;
+    const paso =
+      e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * this.alto : e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? e.deltaY * this.caja.clientHeight : e.deltaY;
+    const falta = this.caja.scrollHeight - this.caja.clientHeight - this.caja.scrollTop;
+    if (falta > paso + this.alto / 2) return;
+    this.marcarMovimiento();
+    this.seguir();
+  };
+
+  /** Anota que el usuario mueve la consola. Cuando para, si sigue lo último, se la lleva al final. */
+  private marcarMovimiento(): void {
+    if (!this.moviendo) this.finAlEmpezar = this.caja.scrollHeight - this.caja.clientHeight;
+    this.moviendo = true;
+    clearTimeout(this.relojMovimiento);
+    this.relojMovimiento = window.setTimeout(() => {
+      this.moviendo = false;
+      this.pedirDibujo();
+    }, FIN_MOVIMIENTO);
+  }
 
   /** Si el usuario está seleccionando texto de la consola, se deja quieta para que no se le escape. */
   private alSeleccionar = (): void => {
@@ -603,25 +649,24 @@ export class VistaConsola {
       this.altoRelleno = m.altoRelleno;
       this.relleno.style.height = `${m.altoRelleno}px`;
     }
-    if (this.siguiendo && Math.abs(this.caja.scrollTop - m.maxScroll) >= 1) this.caja.scrollTop = m.maxScroll;
+    if (this.siguiendo && !this.moviendo && Math.abs(this.caja.scrollTop - m.maxScroll) >= 1) this.caja.scrollTop = m.maxScroll;
     this.scrollPropio = this.caja.scrollTop;
 
     const scroll = Math.min(this.caja.scrollTop, m.maxScroll);
     const primera = this.primeraFila(m);
-    this.capa.style.transform = `translateY(${m.escalado ? scroll : primera * this.alto}px)`;
-    this.asegurarFilas(m.visibles);
+    // Van solo las filas que tienen algo, y nunca más abajo que el final: una fila vacía debajo de lo
+    // último dejaría bajar la consola una fila de más, y siguiendo volvería a subir (temblaría)
+    const cuantas = Math.max(0, Math.min(m.visibles, m.total - primera));
+    const arriba = m.escalado ? Math.min(scroll, m.altoRelleno - cuantas * this.alto) : primera * this.alto;
+    this.capa.style.transform = `translateY(${arriba}px)`;
+    this.asegurarFilas(cuantas);
 
     const indice = this.indice;
-    let linea = m.total > 0 ? indice.lineaDeFila(primera) : -1;
+    let linea = cuantas > 0 ? indice.lineaDeFila(primera) : -1;
     let datos: Linea | null = null;
-    for (let r = 0; r < m.visibles; r++) {
+    for (let r = 0; r < cuantas; r++) {
       const fila = this.filas[r];
       const f = primera + r;
-      if (linea < 0 || f >= m.total) {
-        fila.k = -1;
-        this.escribir(fila, 'f vacia', ['', '', '', '', '', '']);
-        continue;
-      }
       // Las líneas que ocupan cero filas (filtradas) se saltean
       while (indice.inicio(linea + 1) <= f) linea++;
       if (datos?.k !== linea) datos = this.datosDe(linea);
