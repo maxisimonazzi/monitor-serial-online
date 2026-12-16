@@ -81,6 +81,24 @@ test('comandos guardados antes del formato quedan en texto', () => {
   assert.equal(hex.formato, 'hex');
 });
 
+test('la regla de ejemplo del panic salta con el panic y no con un texto que lo nombra', () => {
+  const r = new Reglas();
+  r.poner(REGLAS_DE_EJEMPLO);
+  const panic = REGLAS_DE_EJEMPLO.find((x) => x.pausar)!;
+  assert.deepEqual(r.disparadas("Guru Meditation Error: Core  1 panic'ed (LoadProhibited). Exception was unhandled."), [panic]);
+  // La línea del menú del gadget (lo que contesta a «?»)
+  assert.deepEqual(r.disparadas('  4  logs       logs con colores, errores y Guru Meditation'), []);
+});
+
+test('la regla de ejemplo vieja del panic pasa a la nueva; una propia con el mismo texto, no', () => {
+  const [ejemplo, propia] = revisarReglas([
+    { ...REGLAS_DE_EJEMPLO[1], patron: 'Guru Meditation' },
+    { id: 'mia', patron: 'Guru Meditation', pausar: true },
+  ]);
+  assert.equal(ejemplo.patron, 'Guru Meditation Error');
+  assert.equal(propia.patron, 'Guru Meditation');
+});
+
 test('reglas guardadas: lo roto se arregla o se descarta', () => {
   assert.deepEqual(revisarReglas(null), REGLAS_DE_EJEMPLO);
   const lista = revisarReglas([{ id: 'a', patron: 'x', color: 'fucsia', pausar: 'si' }, { patron: 3 }, { id: 'a', patron: 'y', formato: 'hex' }]);

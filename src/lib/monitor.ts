@@ -559,7 +559,7 @@ export class Monitor {
       if (envio.bytes) void this.enviar(envio.bytes);
     }
     if (pausar && this.consola?.estaSiguiendo) {
-      this.registro.agregarAviso(`Pausa: llegó «${pausar.patron}»`, t);
+      this.registro.agregarAviso(`Pausa por la regla «${pausar.patron}»`, t);
       this.consola.pausarAlFinal();
     }
     this.pedirDibujo();

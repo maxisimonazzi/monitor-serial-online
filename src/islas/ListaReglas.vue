@@ -188,7 +188,7 @@ function alternar(r: Regla): void {
     </li>
 
     <li v-if="!visibles.length && editando !== 'nuevo'" class="lista-vacia">
-      Por ejemplo: si llega <code>error</code>, pintalo de rojo; si llega <code>Guru Meditation</code>, pausá.
+      Por ejemplo: si llega <code>error</code>, pintalo de rojo; si llega <code>Guru Meditation Error</code>, pausá.
     </li>
   </ul>
 

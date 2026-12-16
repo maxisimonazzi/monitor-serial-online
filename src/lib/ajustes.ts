@@ -127,9 +127,16 @@ export const SECUENCIAS_DE_EJEMPLO: Secuencia[] = [
   },
 ];
 
+/**
+ * El panic de una ESP32 empieza así («Guru Meditation Error: Core  0 panic'ed…»). La regla de ejemplo decía
+ * solo «Guru Meditation» y pausaba también con los textos que lo nombran, como el menú de ayuda de una placa.
+ */
+const PATRON_PANIC = 'Guru Meditation Error';
+const PATRON_PANIC_VIEJO = 'Guru Meditation';
+
 export const REGLAS_DE_EJEMPLO: Regla[] = [
   { id: 'regla-1', activa: true, patron: 'error', color: 'rojo', pausar: false, responder: '', formato: 'texto', fin: 'lf' },
-  { id: 'regla-2', activa: true, patron: 'Guru Meditation', color: 'rojo', pausar: true, responder: '', formato: 'texto', fin: 'lf' },
+  { id: 'regla-2', activa: true, patron: PATRON_PANIC, color: 'rojo', pausar: true, responder: '', formato: 'texto', fin: 'lf' },
 ];
 
 const PREFIJO = 'monitor-serie:';
@@ -300,10 +307,12 @@ export function revisarReglas(x: unknown): Regla[] {
   const lista: Regla[] = [];
   for (const r of x.map(objeto)) {
     if (typeof r.patron !== 'string') continue;
+    // La regla de ejemplo del panic, si quedó como venía, pasa a la de ahora
+    const patron = r.id === 'regla-2' && r.patron === PATRON_PANIC_VIEJO ? PATRON_PANIC : r.patron;
     lista.push({
       id: typeof r.id === 'string' ? r.id : '',
       activa: booleano(r.activa, true),
-      patron: r.patron.slice(0, 500),
+      patron: patron.slice(0, 500),
       color: uno(r.color, ['', ...(Object.keys(COLORES_REGLA) as (keyof typeof COLORES_REGLA)[])], ''),
       pausar: booleano(r.pausar, false),
       responder: typeof r.responder === 'string' ? r.responder.slice(0, 4096) : '',
