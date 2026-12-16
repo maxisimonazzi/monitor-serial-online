@@ -32,6 +32,8 @@ Está pensado para trabajar con microcontroladores: sigue el ritmo a 921600 baud
 
 Abrí https://monitorserial.maxisimonazzi.com.ar en un navegador con Web Serial, como Chrome o Edge en la computadora. Tocá **Conectar** y elegí el puerto de la placa en la lista que muestra el navegador.
 
+Para probarlo sin placa está la demo, https://monitorserial.maxisimonazzi.com.ar/?simular, que cambia el puerto serie por placas simuladas y anda también en navegadores sin Web Serial.
+
 Para correrlo en tu computadora hace falta [Node.js](https://nodejs.org/) 22.18 o más nuevo:
 
 ```bash
@@ -39,7 +41,7 @@ npm install
 npm run dev
 ```
 
-- **Sin placa:** abrí `http://localhost:4321/?simular` y el puerto se cambia por una placa simulada, un ESP32 que controla un horno y contesta algunos comandos. Hay otras: `?simular=modbus` es un esclavo Modbus RTU, `?simular=gps` un GPS, `?simular=binario` un sensor que manda tramas binarias y `?simular=terminal` una placa que reescribe el renglón con CR. Todas quedan enchufadas a la vez, para probar varios puertos. Con `?simular=rapido` manda unos 90 kB/s, para probar la carga. El simulador solo existe en desarrollo.
+- **Sin placa:** con `?simular` en la dirección, como `http://localhost:4321/?simular`, el puerto se cambia por placas simuladas. La primera es un ESP32 que controla un horno y contesta algunos comandos; con `?simular=modbus` va primero un esclavo Modbus RTU, con `?simular=gps` un GPS, con `?simular=binario` un sensor que manda tramas binarias y con `?simular=terminal` una placa que reescribe el renglón con CR. Todas quedan enchufadas a la vez, para probar varios puertos. Con `?simular=rapido` manda unos 90 kB/s, para probar la carga. Lo que se cambia en la demo se guarda aparte de los ajustes de siempre.
 - **Para publicarlo:** `npm run build` deja el sitio estático en `dist/`. Con `BASE_PATH=/carpeta` se compila para una subcarpeta.
 - **Con Docker:** copiá `.env.example` a `.env` y corré `docker compose up -d --build`. El sitio queda en `http://127.0.0.1:8084`, servido por nginx. Fuera de `localhost` Web Serial pide HTTPS, así que para usarlo desde otra máquina hace falta un proxy con HTTPS adelante.
 

@@ -1,5 +1,5 @@
-// Solo para desarrollo (npm run dev y abrir con ?simular): un puerto de mentira que se porta como un
-// ESP32 que controla un horno con un PID. Con ?simular=rapido manda unos 90 kB/s para probar la carga.
+// La demo (abrir la página con ?simular): un puerto de mentira que se porta como un ESP32 que controla
+// un horno con un PID. Con ?simular=rapido manda unos 90 kB/s para probar la carga.
 // Ctrl+C lo pasa a un REPL como el de MicroPython (repite lo que se escribe) y Ctrl+D lo reinicia.
 // También entiende algunos comandos AT (AT+CWJAP tarda en conectarse; AT+CIPSEND contesta con "> " y
 // espera los bytes), contesta como esclavo Modbus RTU con la dirección 1 (si el CRC está bien) y avisa
@@ -21,7 +21,7 @@
 // de los otros modos (cada una con otro adaptador USB). Conectar en otra pestaña agarra la primera libre.
 // La del horno (y la de terminal) entienden "recibir 1048576": esperan esa cantidad de bytes sin
 // buscar líneas y al final dicen cuántos llegaron, en cuánto tiempo y su CRC-32, para probar el envío
-// de archivos. No entra en la compilación de producción.
+// de archivos. El navegador baja este archivo solo cuando la página se abre con ?simular.
 import type { Ajustes } from '../lib/ajustes.ts';
 import { conSuma, crc32, valorSuma } from '../lib/crc.ts';
 
@@ -632,7 +632,7 @@ export function instalar(modo: string): void {
  * con los float32 a la derecha). Se aplica solo cuando cambia el modo, para no pisar lo que se toque.
  */
 export function preajustar(modo: string, a: Ajustes): boolean {
-  const clave = 'monitor-serie:simulador';
+  const clave = 'monitor-serie-demo:simulador';
   try {
     if (localStorage.getItem(clave) === modo) return false;
     localStorage.setItem(clave, modo);

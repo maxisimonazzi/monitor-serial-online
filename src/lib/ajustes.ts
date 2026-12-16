@@ -133,6 +133,8 @@ export const REGLAS_DE_EJEMPLO: Regla[] = [
 ];
 
 const PREFIJO = 'monitor-serie:';
+/** La demo (?simular) guarda aparte, para no tocar los ajustes de las placas de verdad. */
+const PREFIJO_DEMO = 'monitor-serie-demo:';
 const FINES_VALIDOS = ['nada', 'lf', 'cr', 'crlf'] as const;
 const FORMATOS_VALIDOS = ['texto', 'escapes', 'hex'] as const;
 const MODOS_ENVIO = ['texto', 'escapes', 'hex', 'teclas', 'modbus'] as const;
@@ -367,10 +369,14 @@ export function nuevoId(): string {
   return globalThis.crypto?.randomUUID?.() ?? `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function prefijo(): string {
+  return typeof location !== 'undefined' && new URLSearchParams(location.search).has('simular') ? PREFIJO_DEMO : PREFIJO;
+}
+
 export function leer<T>(clave: string, revisar: (x: unknown) => T): T {
   let crudo: unknown = undefined;
   try {
-    const texto = localStorage.getItem(PREFIJO + clave);
+    const texto = localStorage.getItem(prefijo() + clave);
     if (texto !== null) crudo = JSON.parse(texto);
   } catch {
     // almacenamiento bloqueado o dato roto: se usa el valor de siempre
@@ -380,7 +386,7 @@ export function leer<T>(clave: string, revisar: (x: unknown) => T): T {
 
 export function guardar(clave: string, valor: unknown): void {
   try {
-    localStorage.setItem(PREFIJO + clave, JSON.stringify(valor));
+    localStorage.setItem(prefijo() + clave, JSON.stringify(valor));
   } catch {
     // sin lugar o bloqueado: el monitor anda igual, solo que no recuerda
   }

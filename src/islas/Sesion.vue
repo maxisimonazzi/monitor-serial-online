@@ -96,6 +96,9 @@ const velocidadMala = ref(false);
 /** La velocidad va a mano cuando no es una de la lista o cuando se eligió «Otra…». */
 const velocidadAMano = ref(!VELOCIDADES.includes(ajustes.opciones.baudios));
 const campoVelocidad = ref<HTMLInputElement | null>(null);
+/** Con ?simular la página es la demo, con placas de mentira en lugar del puerto serie. */
+const enDemo = ref(false);
+const rutaSinDemo = ref('');
 const gps = reactive({ gga: null as ReturnType<typeof textoGga> | null, rmc: null as ReturnType<typeof textoRmc> | null, mal: 0 });
 const cuentaModbus = reactive({ tramas: 0, malas: 0, excepciones: 0 });
 
@@ -573,16 +576,16 @@ onMounted(async () => {
   mostrarVelocidad();
   sePuedeGrabar.value = puedeGrabar();
 
-  // Solo en desarrollo: ?simular pone placas de mentira para probar sin placa, y acomoda la primera
-  // pestaña para la placa elegida
-  if (import.meta.env.DEV) {
-    const pedido = new URLSearchParams(location.search);
-    if (pedido.has('simular')) {
-      const simulador = await import('../dev/puerto-simulado.ts');
-      const modo = pedido.get('simular') ?? '';
-      simulador.instalar(modo);
-      if (props.numero === 1 && simulador.preajustar(modo, ajustes)) mostrarVelocidad();
-    }
+  // La demo: con ?simular hay placas de mentira en lugar del puerto serie, para probarlo sin placa
+  // (también en un navegador sin Web Serial). La primera pestaña se acomoda para la placa elegida.
+  const pedido = new URLSearchParams(location.search);
+  if (pedido.has('simular')) {
+    enDemo.value = true;
+    rutaSinDemo.value = location.pathname;
+    const simulador = await import('../demo/puerto-simulado.ts');
+    const modo = pedido.get('simular') ?? '';
+    simulador.instalar(modo);
+    if (props.numero === 1 && simulador.preajustar(modo, ajustes)) mostrarVelocidad();
   }
 
   monitor = new Monitor({
@@ -1088,11 +1091,17 @@ onBeforeUnmount(() => {
             <div v-if="estado === 'sin-soporte'" class="mensaje">
               <h2>Este navegador no llega al puerto serie</h2>
               <p>Abrí esta página en un navegador con Web Serial, como <b>Chrome</b> o <b>Edge</b> en la computadora.</p>
+              <p>Para ver cómo anda, <a href="?simular">probá la demo con placas simuladas</a>.</p>
               <p class="nota">Safari todavía no permite usar el puerto serie desde una página.</p>
             </div>
             <div v-else class="mensaje">
-              <h2>Conectá tu placa</h2>
-              <p>Enchufala por USB, elegí la velocidad y tocá <b>Conectar</b>. El navegador te muestra los puertos y elegís cuál.</p>
+              <h2>{{ enDemo ? 'Probalo con una placa simulada' : 'Conectá tu placa' }}</h2>
+              <p v-if="enDemo">
+                Es la demo: hay cinco placas de mentira enchufadas, un ESP32 que controla un horno, un GPS, un esclavo Modbus, un sensor que
+                manda tramas binarias y una placa que reescribe el renglón. Tocá <b>Conectar</b> y se abre la primera libre; con
+                <b>Otro puerto</b> abrís otra.
+              </p>
+              <p v-else>Enchufala por USB, elegí la velocidad y tocá <b>Conectar</b>. El navegador te muestra los puertos y elegís cuál.</p>
               <button class="boton" type="button" :disabled="ocupado" @click="alternarConexion">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7V3M15 7V3M7 7h10v5a5 5 0 0 1-10 0V7ZM12 17v4" /></svg>
                 Conectar
@@ -1112,7 +1121,11 @@ onBeforeUnmount(() => {
                   {{ p.nombre }}
                 </button>
               </div>
-              <p class="nota">Anda en Chrome y Edge, y en los demás navegadores con Web Serial. Lo que llega no sale de tu computadora.</p>
+              <p v-if="enDemo" class="nota">Lo que cambies en la demo se guarda aparte y no toca tus ajustes. <a :href="rutaSinDemo">Salir de la demo</a></p>
+              <template v-else>
+                <p class="nota">Anda en Chrome y Edge, y en los demás navegadores con Web Serial. Lo que llega no sale de tu computadora.</p>
+                <p class="nota">¿Sin placa a mano? <a href="?simular">Probá la demo con placas simuladas</a>.</p>
+              </template>
             </div>
           </div>
 

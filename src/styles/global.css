@@ -534,6 +534,9 @@ button, input, select { font: inherit; color: inherit; }
 .vacio b { color: var(--silk); }
 .vacio .nota { margin: 14px 0 0; color: var(--silk-3); font-size: 0.875rem; }
 .vacio .error { margin: 14px 0 0; color: var(--error); font-size: 0.95rem; }
+.vacio a { color: var(--gold); text-underline-offset: 3px; }
+.vacio a:hover { color: var(--silk); }
+.vacio a:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 2px; }
 
 /* Barra de envío */
 .envio { display: flex; align-items: center; gap: 12px; }
