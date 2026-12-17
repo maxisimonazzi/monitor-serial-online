@@ -31,7 +31,8 @@ export interface AvisosMonitor {
   puerto(nombre: string, id: string): void;
   /** Un problema para mostrar al lado del estado; '' lo borra. */
   error(texto: string): void;
-  seguimiento(siguiendo: boolean): void;
+  /** Si se pausó en una línea, `vistas` son las líneas hasta ella (contando las descartadas): lo demás es nuevo. */
+  seguimiento(siguiendo: boolean, vistas?: number): void;
   entradas(entradas: Entradas | null): void;
   /** Lo que se está mandando solo: id del comando o de la secuencia, y cómo va. */
   tareas(enCurso: Record<string, string>): void;
@@ -108,6 +109,8 @@ export class Monitor {
 
   /** Reglas que se dispararon mientras se guardaba lo que llegó: se atienden al terminar. */
   private disparos: Regla[] = [];
+  /** El aviso de la regla que pausa, recién puesto (contando las descartadas): al terminar, la consola para ahí. */
+  private avisoPausa = -1;
   private respuestas = new Map<string, number[]>();
   private frenadas = new Map<string, number>();
 
@@ -126,7 +129,14 @@ export class Monitor {
     this.registro.alCompletar = (t, texto) => {
       const valores = leerValores(texto);
       if (valores) this.series.agregar(t, valores);
-      for (const regla of this.reglas.disparadas(texto)) this.disparos.push(regla);
+      for (const regla of this.reglas.disparadas(texto)) {
+        this.disparos.push(regla);
+        // El aviso de la pausa va ya, justo debajo de la línea que la disparó. Al terminar el pedazo
+        // cortaría la línea que esté llegando, y las cortadas no se revisan con las reglas.
+        if (regla.pausar && this.avisoPausa < 0 && this.consola?.estaSiguiendo) {
+          this.avisoPausa = this.registro.agregarAviso(`Pausa por la regla «${regla.patron}»`, t) + this.registro.descartadas;
+        }
+      }
       if (this.tramas.modo === 'nmea') this.nmea.agregar(texto);
     };
     this.registro.alCerrarRx = (k) => {
@@ -149,9 +159,9 @@ export class Monitor {
   montar(salida: HTMLElement, lienzo: HTMLCanvasElement, leds: { rx: HTMLElement; tx: HTMLElement }): void {
     this.consola = new VistaConsola(salida, this.registro, this.busqueda, this.reglas);
     this.consola.alCambiarMarcadores = () => this.avisos.marcadores();
-    this.consola.alCambiarSeguimiento = (siguiendo) => {
+    this.consola.alCambiarSeguimiento = (siguiendo, vistas) => {
       this.pausadoEn = siguiendo ? 0 : ahora();
-      this.avisos.seguimiento(siguiendo);
+      this.avisos.seguimiento(siguiendo, vistas);
       if (siguiendo) this.pedirGrafico();
     };
     this.grafico = new VistaGrafico(lienzo, this.series);
@@ -540,9 +550,7 @@ export class Monitor {
     const lista = this.disparos;
     this.disparos = [];
     const t = ahora();
-    let pausar: Regla | null = null;
     for (const regla of lista) {
-      if (regla.pausar && !pausar) pausar = regla;
       if (!regla.responder || this.estado !== 'conectado') continue;
       // Si contesta sin parar (la placa repite lo que le mandamos), se frena y se avisa una vez
       const recientes = (this.respuestas.get(regla.id) ?? []).filter((x) => t - x < 1000);
@@ -558,9 +566,11 @@ export class Monitor {
       const envio = prepararEnvio(regla.responder, regla.fin, regla.formato);
       if (envio.bytes) void this.enviar(envio.bytes);
     }
-    if (pausar && this.consola?.estaSiguiendo) {
-      this.registro.agregarAviso(`Pausa por la regla «${pausar.patron}»`, t);
-      this.consola.pausarAlFinal();
+    // La consola queda quieta con el aviso de la pausa abajo de todo (lo puso alCompletar)
+    if (this.avisoPausa >= 0) {
+      const k = this.avisoPausa - this.registro.descartadas;
+      this.avisoPausa = -1;
+      if (k >= 0) this.consola?.pausarEn(k);
     }
     this.pedirDibujo();
   }
@@ -757,6 +767,7 @@ export class Monitor {
   limpiar(): void {
     this.grabador.alLimpiar();
     this.registro.limpiar();
+    this.avisoPausa = -1;
     // Con la consola vacía no hay nada que mirar quieto: sigue lo que llegue
     this.consola?.seguir();
     this.consola?.quitarMarcadores();

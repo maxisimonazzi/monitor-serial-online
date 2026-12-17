@@ -119,8 +119,11 @@ export class VistaConsola {
   private actual = -1;
   private readonly observador: ResizeObserver;
 
-  /** Avisa cuando la consola deja de seguir lo último (o vuelve a seguirlo). */
-  alCambiarSeguimiento: ((siguiendo: boolean) => void) | null = null;
+  /**
+   * Avisa cuando la consola deja de seguir lo último (o vuelve a seguirlo). Si se pausó en una línea, `vistas`
+   * son las líneas hasta ella, contando las descartadas: las de después, aunque ya estuvieran, son nuevas.
+   */
+  alCambiarSeguimiento: ((siguiendo: boolean, vistas?: number) => void) | null = null;
   /** Avisa cuando se pone o se saca un marcador. */
   alCambiarMarcadores: (() => void) | null = null;
 
@@ -225,18 +228,15 @@ export class VistaConsola {
     this.cambiarSeguimiento(false);
   }
 
-  /** Deja quieta la consola mostrando lo último que llegó (la usa una regla que pausa). */
-  pausarAlFinal(): void {
+  /**
+   * Deja quieta la consola con la línea `k` abajo de todo (la usa una regla que pausa: `k` es su aviso, justo
+   * debajo de la línea que la disparó). Lo que llegó después queda más abajo, para verlo bajando.
+   */
+  pausarEn(k: number): void {
     if (!this.siguiendo) return;
     this.sincronizar();
-    const m = this.medidas();
-    this.cambiarSeguimiento(false);
-    if (this.altoRelleno !== m.altoRelleno) {
-      this.altoRelleno = m.altoRelleno;
-      this.relleno.style.height = `${m.altoRelleno}px`;
-    }
-    this.caja.scrollTop = m.maxScroll;
-    this.scrollPropio = this.caja.scrollTop;
+    this.cambiarSeguimiento(false, k + 1 + this.registro.descartadas);
+    this.irAbajoDe(k);
     this.pedirDibujo();
   }
 
@@ -423,10 +423,10 @@ export class VistaConsola {
 
   // ---------- Medidas y posición ----------
 
-  private cambiarSeguimiento(siguiendo: boolean): void {
+  private cambiarSeguimiento(siguiendo: boolean, vistas?: number): void {
     if (siguiendo === this.siguiendo) return;
     this.siguiendo = siguiendo;
-    this.alCambiarSeguimiento?.(siguiendo);
+    this.alCambiarSeguimiento?.(siguiendo, vistas);
   }
 
   private get indice(): IndiceFilas {
@@ -495,6 +495,14 @@ export class VistaConsola {
     }
     if (arriba >= 0) this.irALinea(arriba);
     this.pedirDibujo();
+  }
+
+  /** Mueve la consola (quieta) para que la línea quede entera abajo de todo. */
+  private irAbajoDe(k: number): void {
+    const m = this.medidas();
+    const fin = this.indice.inicio(k + 1);
+    // Sin escalar va justo: el final de la línea en el borde de abajo. Escalando se cuenta en filas enteras.
+    this.irAFila(Math.max(0, m.escalado ? fin - Math.floor(m.vista / this.alto) : fin - m.vista / this.alto));
   }
 
   /** Pone los índices al día con el registro y con lo que encontró la búsqueda. */

@@ -89,6 +89,31 @@ test('los avisos del monitor son líneas propias', () => {
   assert.deepEqual(textos(r), ['Conectado', 'Se desconectó la placa']);
 });
 
+test('un aviso que se agrega al completarse una línea queda justo debajo y no corta la que sigue llegando', () => {
+  // Como el menú del gadget: la regla salta con la línea 4 y en el mismo pedazo ya venía el principio de la 5
+  const r = new Registro();
+  r.alCompletar = (t, texto) => {
+    if (texto.includes('Guru')) assert.equal(r.agregarAviso('Pausa', t), 2, 'devuelve su número de línea');
+  };
+  r.agregarRx(bytes('3 gps\r\n4 logs y Guru Meditation\r\n  5'), 10);
+  r.agregarRx(bytes('  terminal\r\n6 binario\r\n'), 20);
+  assert.deepEqual(textos(r), ['3 gps', '4 logs y Guru Meditation', 'Pausa', '  5  terminal', '6 binario']);
+  assert.equal(r.tipoDe(2), AVISO);
+  assert.equal(r.tipo[3] & (CORTADA | CONTINUA), 0, 'la 5 quedó entera');
+  assert.deepEqual([r.t[1], r.t[2], r.t[3]], [10, 10, 10], 'el aviso lleva la hora de su línea y las horas siguen en orden');
+});
+
+test('con el CR LF partido justo en esa línea, el LF va a la línea y no a una vacía después del aviso', () => {
+  const r = new Registro();
+  r.alCompletar = (t, texto) => {
+    if (texto === 'panic') r.agregarAviso('Pausa', t);
+  };
+  r.agregarRx(bytes('panic\r'), 1);
+  r.agregarRx(bytes('\nsigue\n'), 2);
+  assert.deepEqual(textos(r), ['panic', 'Pausa', 'sigue']);
+  assert.equal(r.largo[0], 7, 'el LF quedó en la línea del CR');
+});
+
 test('cuenta los bytes recibidos y enviados', () => {
   const r = new Registro();
   r.agregarRx(bytes('hola\n'), 1);
@@ -258,6 +283,22 @@ test('Modbus: el ruido antes de una trama queda aparte cuando llega el silencio'
   assert.deepEqual(largos(r), [1, 7]);
   assert.deepEqual(cerradas, [1, 7]);
   assert.equal(r.t[1], 1);
+});
+
+test('Modbus: un aviso al completarse el ruido pegado a una trama queda entre los dos', () => {
+  const r = new Registro();
+  r.ponerCorte(corte({ tipo: 'modbus', silencio: 20 }));
+  r.alCompletar = (t) => {
+    if (r.n === 1) r.agregarAviso('Pausa', t);
+  };
+  r.agregarRx(h('FF 01 03 02 00 64 B9 AF'), 1);
+  assert.ok(r.cerrarPorSilencio(30));
+  assert.deepEqual([r.tipoDe(0), r.tipoDe(1), r.tipoDe(2)], [RX, AVISO, RX]);
+  assert.deepEqual([r.largo[0], r.largo[2]], [1, 7]);
+  // Lo que siga es otra trama, después de la última recibida (no del aviso)
+  r.agregarRx(h('01 03 02 00 64 B9 AF'), 40);
+  assert.equal(r.n, 4);
+  assert.equal(r.tipoDe(3), RX);
 });
 
 test('Modbus: una trama con el CRC mal se cierra por silencio y no se mezcla con la próxima', () => {

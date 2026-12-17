@@ -600,9 +600,10 @@ onMounted(async () => {
       props.sesion.puerto = nombre;
     },
     error: (texto) => (error.value = texto),
-    seguimiento: (s) => {
+    seguimiento: (s, vistas) => {
       siguiendo.value = s;
-      if (!s && monitor) lineasAlPausar = monitor.lineasTotales;
+      // Si una regla la pausó en su aviso, lo que vino detrás en el mismo pedazo también es nuevo
+      if (!s && monitor) lineasAlPausar = vistas ?? monitor.lineasTotales;
       actualizar();
     },
     entradas: (e) => (entradas.value = e),

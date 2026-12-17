@@ -123,7 +123,10 @@ export class Registro {
   rxDescartados = 0;
   /** Sube cada vez que se descartan líneas o se limpia todo: la vista tiene que rearmarse. */
   recortes = 0;
-  /** Se llama con cada línea recibida completa (para el gráfico). */
+  /**
+   * Se llama con cada línea recibida completa (para el gráfico y las reglas). Un aviso que se agrega desde
+   * acá queda justo debajo de la línea, antes de lo que siga en el mismo pedazo, sin cortar nada.
+   */
   alCompletar: ((t: number, texto: string) => void) | null = null;
   /** Se llama con cada línea recibida que se cierra, completa o cortada (para contar las tramas). */
   alCerrarRx: ((k: number) => void) | null = null;
@@ -304,12 +307,13 @@ export class Registro {
     this.recortarSiHaceFalta();
   }
 
-  /** Un aviso del monitor (conectado, se desconectó, error de paridad…). */
-  agregarAviso(texto: string, t: number, esError = false): void {
+  /** Un aviso del monitor (conectado, se desconectó, error de paridad…). Devuelve su número de línea. */
+  agregarAviso(texto: string, t: number, esError = false): number {
     this.interrumpir();
     const bytes = codificador.encode(texto);
     const k = this.nueva(esError ? AVISO_ERROR : AVISO, this.avisos.agregar(bytes), bytes.length, t);
     this.medir(k);
+    return k;
   }
 
   contarError(): void {
@@ -477,11 +481,14 @@ export class Registro {
         let inicio = this.inicio[k];
         this.largo[k] = partes[0];
         this.completar(k);
+        // (al completarse una puede entrar un aviso: la última recibida no es siempre la última línea)
+        let ultima = k;
         for (let p = 1; p < partes.length; p++) {
           inicio += partes[p - 1];
-          this.completar(this.nueva(RX, inicio, partes[p], this.t[k]));
+          ultima = this.nueva(RX, inicio, partes[p], this.t[k]);
+          this.completar(ultima);
         }
-        this.ultimaRx = this.n - 1;
+        this.ultimaRx = ultima;
         return;
       }
     }
