@@ -114,6 +114,11 @@ export class VistaConsola {
   private relojMovimiento = 0;
   /** Hasta dónde se podía bajar cuando el usuario empezó a moverla. */
   private finAlEmpezar = 0;
+  /**
+   * La línea que una regla dejó abajo de todo al pausar (contando las descartadas), o -1. Mientras no se mueva
+   * la consola se queda abajo, aunque cambie el ancho y lo de arriba pase a ocupar más o menos filas.
+   */
+  private fijaAbajo = -1;
   private filtrando = false;
   /** La línea elegida con ↑ ↓ en la búsqueda (-1 si ninguna). */
   private actual = -1;
@@ -186,7 +191,7 @@ export class VistaConsola {
     this.modo = modo;
     this.caja.classList.toggle('modo-hex', modo !== 'texto');
     this.remedir(false);
-    this.irALinea(arriba);
+    this.volverA(arriba);
   }
 
   ponerHora(hora: Hora): void {
@@ -194,7 +199,7 @@ export class VistaConsola {
     const arriba = this.lineaArriba();
     this.hora = hora;
     this.remedir(false);
-    this.irALinea(arriba);
+    this.volverA(arriba);
   }
 
   /** Qué muestra la columna de la derecha en hex y en qué orden van los bytes de los números. */
@@ -212,7 +217,7 @@ export class VistaConsola {
     const arriba = this.actual >= 0 ? this.actual : this.lineaArriba();
     this.terminal = si;
     this.indiceTexto.actualizar(0, this.registro.n);
-    if (!this.siguiendo) this.irALinea(arriba);
+    if (!this.siguiendo) this.volverA(arriba);
     this.pedirDibujo();
   }
 
@@ -236,6 +241,7 @@ export class VistaConsola {
     if (!this.siguiendo) return;
     this.sincronizar();
     this.cambiarSeguimiento(false, k + 1 + this.registro.descartadas);
+    this.fijaAbajo = k + this.registro.descartadas;
     this.irAbajoDe(k);
     this.pedirDibujo();
   }
@@ -265,7 +271,7 @@ export class VistaConsola {
     this.filtrando = filtrar;
     this.indiceTexto.actualizar(0, this.registro.n);
     this.indiceHex.actualizar(0, this.registro.n);
-    if (!this.siguiendo) this.irALinea(arriba);
+    if (!this.siguiendo) this.volverA(arriba);
     this.pedirDibujo();
   }
 
@@ -310,6 +316,7 @@ export class VistaConsola {
 
   private ir(k: number): void {
     this.actual = k;
+    this.fijaAbajo = -1;
     this.cambiarSeguimiento(false);
     this.mostrarLinea(k);
     this.pedirDibujo();
@@ -424,6 +431,7 @@ export class VistaConsola {
   // ---------- Medidas y posición ----------
 
   private cambiarSeguimiento(siguiendo: boolean, vistas?: number): void {
+    if (siguiendo) this.fijaAbajo = -1;
     if (siguiendo === this.siguiendo) return;
     this.siguiendo = siguiendo;
     this.alCambiarSeguimiento?.(siguiendo, vistas);
@@ -493,8 +501,19 @@ export class VistaConsola {
       this.porFila = porFila;
       this.indiceHex.actualizar(0, this.indiceHex.lineas);
     }
-    if (arriba >= 0) this.irALinea(arriba);
+    if (conservar) this.volverA(arriba);
     this.pedirDibujo();
+  }
+
+  /**
+   * Después de rearmar las filas, deja en su lugar lo que se estaba mirando: la línea de arriba de todo o, si
+   * una regla dejó la consola quieta en su aviso, esa línea abajo de todo. Si se dejara quieta la de arriba,
+   * las líneas que ahora ocupan más filas empujarían el aviso fuera de la pantalla.
+   */
+  private volverA(arriba: number): void {
+    const abajo = this.fijaAbajo - this.registro.descartadas;
+    if (this.fijaAbajo >= 0 && abajo >= 0 && abajo < this.indice.lineas) this.irAbajoDe(abajo);
+    else if (arriba >= 0) this.irALinea(arriba);
   }
 
   /** Mueve la consola (quieta) para que la línea quede entera abajo de todo. */
@@ -516,6 +535,8 @@ export class VistaConsola {
       this.recortesVistos = reg.recortes;
       this.descartadasVistas = reg.descartadas;
       this.actual = -1;
+      // Si se limpió todo, la línea que dejó una regla ya no existe
+      if (quitadas <= 0) this.fijaAbajo = -1;
       // Los marcadores de lo descartado se van (al limpiar todo, los saca el monitor)
       const antes = this.marcas.length;
       this.marcas = this.marcas.filter((m) => m >= reg.descartadas);
@@ -523,7 +544,7 @@ export class VistaConsola {
       reg.tomarCambios();
       this.indiceTexto.actualizar(0, reg.n);
       this.indiceHex.actualizar(0, reg.n);
-      if (arriba >= 0) this.irALinea(quitadas > 0 ? Math.max(0, arriba - quitadas) : 0);
+      if (arriba >= 0) this.volverA(quitadas > 0 ? Math.max(0, arriba - quitadas) : 0);
       return;
     }
     let desde = reg.tomarCambios();
@@ -603,6 +624,8 @@ export class VistaConsola {
     const top = this.caja.scrollTop;
     if (Math.abs(top - this.scrollPropio) >= 1) {
       this.marcarMovimiento();
+      // Ya no se sostiene abajo lo que dejó una regla: está donde la puso el usuario
+      this.fijaAbajo = -1;
       const max = this.caja.scrollHeight - this.caja.clientHeight;
       const alFinal = top >= Math.min(max, this.finAlEmpezar) - this.alto / 2;
       if (top < this.scrollPropio) {
