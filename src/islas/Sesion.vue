@@ -14,6 +14,7 @@ import { Monitor, type Estado } from '../lib/monitor.ts';
 import { textoGga, textoRmc } from '../lib/nmea.ts';
 import { LECTURAS, TAMANO, type Orden } from '../lib/numeros.ts';
 import { resumen, type Entradas } from '../lib/puerto.ts';
+import type { Cuenta } from '../lib/registro.ts';
 import { RESETS } from '../lib/reset.ts';
 import type { Secuencia } from '../lib/secuencias.ts';
 import { LIMITES_TRAMAS, lecturasDe, MODOS_TRAMAS, silencioAutomatico } from '../lib/tramas.ts';
@@ -125,9 +126,9 @@ const ledTx = ref<HTMLElement | null>(null);
 const campoBuscar = ref<HTMLInputElement | null>(null);
 
 let monitor: Monitor | null = null;
-let lineasAlPausar = 0;
-/** Cuántas líneas había al pasar a otra pestaña: las que lleguen después son nuevas. */
-let lineasAlSalir = 0;
+/** Cuánto había al pausar y al pasar a otra pestaña: lo que llegue después es nuevo. */
+let alPausar: Cuenta = { lineas: 0, renglones: 0 };
+let alSalir: Cuenta = { lineas: 0, renglones: 0 };
 let versionSeries = -1;
 let versionGps = -1;
 let reloj = 0;
@@ -145,6 +146,8 @@ const vacio = computed(() => !hayDatos.value && !conectado.value && !esperando.v
 const porTramas = computed(() => ['silencio', 'largo', 'modbus'].includes(ajustes.tramas.modo));
 /** Se ven los bytes (en hex o en binario): hay columna de la derecha para leerlos como números. */
 const vistaBytes = computed(() => ajustes.vista === 'hex' || ajustes.vista === 'bin');
+/** Se ven renglones de terminal, y eso se cuenta: en hex y en binario cada vuelta tiene su fila. */
+const porRenglones = computed(() => ajustes.tramas.modo === 'terminal' && !vistaBytes.value);
 /** Se corta en líneas, con o sin el CR de terminal. */
 const enLineas = computed(() => ajustes.tramas.modo === 'lineas' || ajustes.tramas.modo === 'terminal');
 /** Lo que se corta en líneas solo tiene algo para ajustar abajo de la barra si se ven los bytes. */
@@ -215,9 +218,11 @@ function actualizar(): void {
   contadores.rx = r.bytesRx;
   contadores.tx = r.bytesTx;
   contadores.errores = r.errores;
-  contadores.lineas = r.n;
-  contadores.descartadas = r.descartadas;
-  contadores.nuevas = siguiendo.value ? 0 : monitor.lineasTotales - lineasAlPausar;
+  const cuenta = r.cuentaHasta();
+  const que = porRenglones.value ? 'renglones' : 'lineas';
+  contadores.descartadas = r.descartadas - (porRenglones.value ? r.vueltasDescartadas : 0);
+  contadores.lineas = cuenta[que] - contadores.descartadas;
+  contadores.nuevas = siguiendo.value ? 0 : cuenta[que] - alPausar[que];
   hayDatos.value = r.n > 0;
   if (buscando.value) Object.assign(busqueda, monitor.estadoBusqueda);
   if (marcadores.total) Object.assign(marcadores, monitor.estadoMarcadores);
@@ -231,7 +236,7 @@ function actualizar(): void {
   if (ajustes.tramas.modo === 'modbus') Object.assign(cuentaModbus, monitor.modbus);
   if (ajustes.tramas.modo === 'nmea' && monitor.nmea.version !== versionGps) leerGps();
   props.sesion.hayDatos = r.n > 0;
-  if (!props.activa) props.sesion.nuevas = Math.max(0, monitor.lineasTotales - lineasAlSalir);
+  if (!props.activa) props.sesion.nuevas = Math.max(0, cuenta[que] - alSalir[que]);
   if (verArchivo.value) archivo.value = monitor.estadoArchivo;
 }
 
@@ -604,7 +609,7 @@ onMounted(async () => {
     seguimiento: (s, vistas) => {
       siguiendo.value = s;
       // Si una regla la pausó en su aviso, lo que vino detrás en el mismo pedazo también es nuevo
-      if (!s && monitor) lineasAlPausar = vistas ?? monitor.lineasTotales;
+      if (!s && monitor) alPausar = vistas ?? monitor.registro.cuentaHasta();
       actualizar();
     },
     entradas: (e) => (entradas.value = e),
@@ -633,7 +638,7 @@ onMounted(async () => {
         props.sesion.nuevas = 0;
         exponer();
         monitor?.redibujarGrafico();
-      } else lineasAlSalir = monitor?.lineasTotales ?? 0;
+      } else if (monitor) alSalir = monitor.registro.cuentaHasta();
     },
   );
   watch(

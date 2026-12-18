@@ -183,6 +183,37 @@ test('al descartar lo viejo, el renglón que perdió su principio sigue bien', (
   assert.equal(r.renglonDe(ultima).texto, 'valor 100 ');
   assert.equal(r.anchoRenglon[ultima], 10);
   assert.equal(r.tipoDe(ultima), RX);
+  // Hubo dos renglones: el del inicio, que se descartó, y este
+  assert.equal(r.cuentaHasta().renglones, 2);
+  assert.equal(r.descartadas - r.vueltasDescartadas, 1);
+});
+
+test('la cuenta: una barra de progreso suma un solo renglón', () => {
+  const r = new Registro();
+  const b = bytes(ESPTOOL);
+  for (let i = 0; i < b.length; i += 7) {
+    r.agregarRx(b.subarray(i, i + 7), i);
+    assert.deepEqual(r.cuentaHasta(), { lineas: r.n, renglones: renglones(r).length }, `después del byte ${i}`);
+  }
+  assert.deepEqual(r.cuentaHasta(), { lineas: 37, renglones: 6 });
+  // Hasta una línea del medio, como cuando una regla pausa en su aviso
+  assert.deepEqual(r.cuentaHasta(16), { lineas: 17, renglones: 2 });
+  assert.deepEqual(r.cuentaHasta(0), { lineas: 1, renglones: 1 });
+  r.limpiar();
+  assert.deepEqual(r.cuentaHasta(), { lineas: 0, renglones: 0 });
+});
+
+test('la cuenta no salta al descartar lo viejo, aunque se corte un renglón por la mitad', () => {
+  const r = new Registro({ bytes: 1 << 20, lineas: 40 });
+  let partidos = 0;
+  for (let i = 1; i <= 60; i++) {
+    const recortes = r.recortes;
+    r.agregarRx(bytes(`paso ${i}: 10 %\rpaso ${i}: 50 %\rpaso ${i}: 100 %\n`), i);
+    assert.deepEqual(r.cuentaHasta(), { lineas: i * 3, renglones: i });
+    assert.equal(r.descartadas - r.vueltasDescartadas + renglones(r).length, i, 'los descartados y los que se ven');
+    if (r.recortes > recortes && r.descartadas % 3) partidos++;
+  }
+  assert.ok(partidos > 0);
 });
 
 test('exportar con el CR que vuelve: cada renglón como quedó, con la hora de su principio', () => {

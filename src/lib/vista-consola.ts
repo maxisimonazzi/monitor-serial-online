@@ -21,7 +21,7 @@ import { claseDeEstilo, PROTO_BIEN, PROTO_MAL, PROTO_TIPO, type Visible } from '
 import { decodificar, type Trama } from './modbus.ts';
 import { revisarSentencia } from './nmea.ts';
 import { anchoColumna, numeros, TAMANO, type LeerComo, type Orden } from './numeros.ts';
-import { AVISO, RX, TX, type Registro } from './registro.ts';
+import { AVISO, RX, TX, type Cuenta, type Registro } from './registro.ts';
 import type { Reglas } from './reglas.ts';
 
 /** Texto, o los bytes en hex o en binario (las dos vistas de bytes comparten columnas). */
@@ -127,9 +127,9 @@ export class VistaConsola {
 
   /**
    * Avisa cuando la consola deja de seguir lo último (o vuelve a seguirlo). Si se pausó en una línea, `vistas`
-   * son las líneas hasta ella, contando las descartadas: las de después, aunque ya estuvieran, son nuevas.
+   * es la cuenta hasta ella: lo de después, aunque ya estuviera, es nuevo.
    */
-  alCambiarSeguimiento: ((siguiendo: boolean, vistas?: number) => void) | null = null;
+  alCambiarSeguimiento: ((siguiendo: boolean, vistas?: Cuenta) => void) | null = null;
   /** Avisa cuando se pone o se saca un marcador. */
   alCambiarMarcadores: (() => void) | null = null;
 
@@ -241,7 +241,7 @@ export class VistaConsola {
   pausarEn(k: number): void {
     if (!this.siguiendo) return;
     this.sincronizar();
-    this.cambiarSeguimiento(false, k + 1 + this.registro.descartadas);
+    this.cambiarSeguimiento(false, this.registro.cuentaHasta(k));
     this.fijaAbajo = k + this.registro.descartadas;
     this.irAbajoDe(k);
     this.pedirDibujo();
@@ -431,7 +431,7 @@ export class VistaConsola {
 
   // ---------- Medidas y posición ----------
 
-  private cambiarSeguimiento(siguiendo: boolean, vistas?: number): void {
+  private cambiarSeguimiento(siguiendo: boolean, vistas?: Cuenta): void {
     if (siguiendo) this.fijaAbajo = -1;
     if (siguiendo === this.siguiendo) return;
     this.siguiendo = siguiendo;

@@ -15,7 +15,7 @@ import { Grabador } from './grabador.ts';
 import { esTrama } from './modbus.ts';
 import { EstadoNmea } from './nmea.ts';
 import { ahora, hayWebSerial, Puerto, puertoEnUso, resumen, type Entradas, type Opciones, type Senales } from './puerto.ts';
-import { Registro } from './registro.ts';
+import { Registro, type Cuenta } from './registro.ts';
 import { Reglas, type Regla } from './reglas.ts';
 import { esperar, relojDelNavegador } from './reloj.ts';
 import { resetear, RESETS, type TipoReset } from './reset.ts';
@@ -32,8 +32,8 @@ export interface AvisosMonitor {
   puerto(nombre: string, id: string): void;
   /** Un problema para mostrar al lado del estado; '' lo borra. */
   error(texto: string): void;
-  /** Si se pausó en una línea, `vistas` son las líneas hasta ella (contando las descartadas): lo demás es nuevo. */
-  seguimiento(siguiendo: boolean, vistas?: number): void;
+  /** Si se pausó en una línea, `vistas` es la cuenta hasta ella: lo de después, aunque ya estuviera, es nuevo. */
+  seguimiento(siguiendo: boolean, vistas?: Cuenta): void;
   entradas(entradas: Entradas | null): void;
   /** Lo que se está mandando solo: id del comando o de la secuencia, y cómo va. */
   tareas(enCurso: Record<string, string>): void;
@@ -777,11 +777,6 @@ export class Monitor {
 
   seguir(): void {
     this.consola?.seguir();
-  }
-
-  /** Líneas guardadas desde el principio, contando las que ya se descartaron. */
-  get lineasTotales(): number {
-    return this.registro.n + this.registro.descartadas;
   }
 
   limpiar(): void {

@@ -55,6 +55,15 @@ export interface Corte {
 
 export const POR_LINEA: Corte = { tipo: 'linea', silencio: 0, largo: 16, msPorByte: 0 };
 
+/**
+ * Cuánto hubo desde el principio, contando lo descartado. Los renglones son los que se ven con el CR que
+ * vuelve al principio: una barra de progreso suma una línea con cada vuelta, pero es un solo renglón.
+ */
+export interface Cuenta {
+  lineas: number;
+  renglones: number;
+}
+
 class Tira {
   datos = new Uint8Array(1 << 16);
   largo = 0;
@@ -119,6 +128,9 @@ export class Registro {
   errores = 0;
   /** Líneas viejas que se descartaron para no llenar la memoria. */
   descartadas = 0;
+  /** Las líneas que escriben encima de la anterior, de las guardadas y de las descartadas: no suman un renglón. */
+  vueltas = 0;
+  vueltasDescartadas = 0;
   /** Bytes recibidos que se descartaron (para que la posición en la vista hex siga siendo la real). */
   rxDescartados = 0;
   /** Sube cada vez que se descartan líneas o se limpia todo: la vista tiene que rearmarse. */
@@ -182,6 +194,7 @@ export class Registro {
         // Después de un CR solo, la línea escribe encima de la anterior: es el mismo renglón
         if (k > 0 && (this.tipo[k - 1] & (TIPO | CR_SOLO)) === (RX | CR_SOLO)) {
           this.renglon[k] = this.renglon[k - 1];
+          this.vueltas++;
           this.marcar(k - 1);
         }
         this.abierta = k;
@@ -345,11 +358,21 @@ export class Registro {
     this.bytesTx = 0;
     this.errores = 0;
     this.descartadas = 0;
+    this.vueltas = 0;
+    this.vueltasDescartadas = 0;
     this.rxDescartados = 0;
     this.recortes++;
     this.sucioDesde = 0;
     this.ultimoRenglon = null;
     this.renglonesVistos.clear();
+  }
+
+  /** Cuánto hubo hasta la línea `k` (sin decir cuál, hasta la última). Cuenta de a una las que le siguen. */
+  cuentaHasta(k = this.n - 1): Cuenta {
+    let vueltas = this.vueltas + this.vueltasDescartadas;
+    for (let j = k + 1; j < this.n; j++) if (this.renglon[j] !== j) vueltas--;
+    const lineas = this.descartadas + k + 1;
+    return { lineas, renglones: lineas - vueltas };
   }
 
   /** Desde qué línea cambió algo desde la última vez que se preguntó. */
@@ -596,11 +619,15 @@ export class Registro {
     this.ultimoRenglon = null;
     this.renglonesVistos.clear();
     let partido = false;
+    let vueltas = 0;
     for (let k = 0; k < this.n; k++) {
       const r = this.renglon[k] - quitar;
       if (r < 0) partido = true;
       this.renglon[k] = Math.max(0, r);
+      if (this.renglon[k] !== k) vueltas++;
     }
+    this.vueltasDescartadas += this.vueltas - vueltas;
+    this.vueltas = vueltas;
     // Si el primer renglón perdió su principio, ahora empieza en la primera línea que quedó
     if (partido) {
       const estado = new Renglon();
