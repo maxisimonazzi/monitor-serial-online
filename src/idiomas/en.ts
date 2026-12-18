@@ -455,7 +455,8 @@ const en: Textos = {
     hasta: 'up to',
     limitePaso: (n: number) => `Time limit for step ${n}, in milliseconds`,
     paso: 'Step',
-    ayudaLlega: '“Wait for” looks at what came in since the last send; with a limit of 0 it waits as long as it takes. If it doesn’t arrive in time, the sequence stops.',
+    ayudaLlega:
+      '“Wait for” looks at what came in since the last send; with a limit of 0 it waits as long as it takes. If it doesn’t arrive in time, the sequence stops. While it waits with a limit, anything else sent on its own queues up, so the replies don’t get mixed up.',
     vueltas: 'Loops',
     cuantasVueltas: 'How many loops it runs',
     sinFin: 'Forever',
@@ -595,6 +596,7 @@ const en: Textos = {
       noLlego: (patron: string, tiempo: string) => `“${patron}” didn’t arrive within ${tiempo}`,
     },
     noSePudoEnviar: 'couldn’t send',
+    esperaTurno: 'waiting its turn',
     repeticion: {
       empieza: (nombre: string, tiempo: string) => `Sending “${nombre}” every ${tiempo}`,
       cada: (tiempo: string) => `every ${tiempo}`,

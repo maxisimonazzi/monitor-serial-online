@@ -553,7 +553,8 @@ export default {
     limitePaso: (n: number) => `Tiempo límite del paso ${n}, en milisegundos`,
     /** El botón que agrega un paso */
     paso: 'Paso',
-    ayudaLlega: '«Esperar que llegue» mira lo que llegó desde el último envío; con límite 0 espera lo que haga falta. Si no llega a tiempo, la secuencia se frena.',
+    ayudaLlega:
+      '«Esperar que llegue» mira lo que llegó desde el último envío; con límite 0 espera lo que haga falta. Si no llega a tiempo, la secuencia se frena. Mientras espera con límite, lo demás que se manda solo hace fila, para no mezclar las respuestas.',
     vueltas: 'Vueltas',
     cuantasVueltas: 'Cuántas vueltas da',
     sinFin: 'Sin fin',
@@ -736,6 +737,8 @@ export default {
     },
     /** Por qué falló una secuencia o un comando que se repite */
     noSePudoEnviar: 'no se pudo enviar',
+    /** Mientras otra secuencia habla con la placa: lo demás que se manda solo va después */
+    esperaTurno: 'espera su turno',
     /** Un comando que se manda cada tanto. Cómo va, con · entre las partes: "cada 100 ms · 11 veces" */
     repeticion: {
       /** El aviso de la consola al empezar */

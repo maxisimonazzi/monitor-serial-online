@@ -19,7 +19,7 @@ import { Registro, type Cuenta } from './registro.ts';
 import { Reglas, type Regla } from './reglas.ts';
 import { esperar, relojDelNavegador } from './reloj.ts';
 import { resetear, RESETS, type TipoReset } from './reset.ts';
-import { Corrida, Repeticion, type Entorno, type Secuencia, type Tarea } from './secuencias.ts';
+import { Corrida, Repeticion, Turno, type Entorno, type Secuencia, type Tarea } from './secuencias.ts';
 import { leerValores, Series } from './series.ts';
 import { corteDe, derechaDe, TRAMAS_INICIALES, type Tramas } from './tramas.ts';
 import { VistaConsola, type Hora } from './vista-consola.ts';
@@ -111,6 +111,8 @@ export class Monitor {
 
   /** Comandos que se repiten y secuencias que están corriendo, por id. */
   private readonly tareas = new Map<string, Tarea>();
+  /** Los turnos de lo que se manda solo: nuevos con cada conexión. */
+  private turno = new Turno();
   /** El archivo que se está mandando (o el último que se mandó). */
   private archivo: EnvioArchivo | null = null;
   private eco = true;
@@ -211,6 +213,7 @@ export class Monitor {
     // Lo que se manda solo no sigue si se cierra el puerto (también al reabrirlo o si se va la placa)
     if (estado !== 'conectado') {
       this.pararTodo(t.monitor.motivos.seCerroElPuerto);
+      this.turno = new Turno();
       this.archivo?.cancelar(t.monitor.motivos.seCerroElPuerto);
     }
     this.avisos.estado(estado);
@@ -628,7 +631,7 @@ export class Monitor {
   }
 
   private entorno(): Entorno {
-    return { reloj: relojDelNavegador(), enviar: (bytes) => this.enviar(bytes, this.eco) };
+    return { reloj: relojDelNavegador(), turno: this.turno, enviar: (bytes) => this.enviar(bytes, this.eco) };
   }
 
   private empezarTarea(tarea: Tarea): void {
