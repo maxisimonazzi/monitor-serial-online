@@ -4,17 +4,25 @@
 // Cada CRC se describe con sus parámetros de siempre (ancho, polinomio, valor inicial, si va reflejado)
 // y se calcula con una tabla de 256 valores que se arma la primera vez que se usa.
 
+import { t } from '../idiomas/index.ts';
+
 export type Suma = 'ninguna' | 'suma8' | 'xor8' | 'crc8' | 'crc8-maxim' | 'crc16-modbus' | 'crc16-ccitt' | 'crc16-xmodem';
 
+/** El nombre y la ayuda de una suma, del diccionario (se leen al usarlos: siguen al idioma). */
+const textosDe = (suma: Suma) => ({
+  get texto() { return t.crc.sumas[suma].texto; },
+  get titulo() { return t.crc.sumas[suma].titulo; },
+});
+
 export const SUMAS: Record<Suma, { texto: string; titulo: string }> = {
-  ninguna: { texto: 'Nada', titulo: 'No se agrega nada al final' },
-  suma8: { texto: 'Suma', titulo: 'La suma de todos los bytes, quedándose con el byte bajo (1 byte)' },
-  xor8: { texto: 'XOR', titulo: 'El XOR de todos los bytes (1 byte)' },
-  crc8: { texto: 'CRC-8', titulo: 'CRC-8 con polinomio 07, el de SMBus (1 byte)' },
-  'crc8-maxim': { texto: 'CRC-8 Maxim', titulo: 'El CRC-8 de 1-Wire, el de los DS18B20 (1 byte)' },
-  'crc16-modbus': { texto: 'CRC-16 Modbus', titulo: 'El de Modbus RTU: 2 bytes, primero el bajo' },
-  'crc16-ccitt': { texto: 'CRC-16 CCITT', titulo: 'CCITT-FALSE, que arranca en FFFF: 2 bytes, primero el alto' },
-  'crc16-xmodem': { texto: 'CRC-16 XMODEM', titulo: 'El de XMODEM, que arranca en 0000: 2 bytes, primero el alto' },
+  ninguna: textosDe('ninguna'),
+  suma8: textosDe('suma8'),
+  xor8: textosDe('xor8'),
+  crc8: textosDe('crc8'),
+  'crc8-maxim': textosDe('crc8-maxim'),
+  'crc16-modbus': textosDe('crc16-modbus'),
+  'crc16-ccitt': textosDe('crc16-ccitt'),
+  'crc16-xmodem': textosDe('crc16-xmodem'),
 };
 
 interface Modelo {

@@ -2,18 +2,27 @@
 // números enteros o de coma flotante, en el orden de bytes que use la placa. Cada número ocupa siempre
 // el mismo ancho, así las tramas iguales quedan en columna.
 
+import { formatoNumero, t } from '../idiomas/index.ts';
+
 export type LeerComo = 'ascii' | 'u8' | 'i8' | 'u16' | 'i16' | 'u32' | 'i32' | 'f32';
 export type Orden = 'le' | 'be';
 
+/** Una forma de leer, con su nombre y su ayuda del diccionario (se leen al usarlos: siguen al idioma). */
+const opcion = (valor: LeerComo) => ({
+  valor,
+  get texto() { return t.numeros.lecturas[valor].texto; },
+  get titulo() { return t.numeros.lecturas[valor].titulo; },
+});
+
 export const LECTURAS: { valor: LeerComo; texto: string; titulo: string }[] = [
-  { valor: 'ascii', texto: 'ASCII', titulo: 'Cada byte como letra; los que no se ven, como un punto' },
-  { valor: 'u8', texto: 'uint8', titulo: 'Cada byte como número de 0 a 255' },
-  { valor: 'i8', texto: 'int8', titulo: 'Cada byte como número de -128 a 127' },
-  { valor: 'u16', texto: 'uint16', titulo: 'De a 2 bytes, de 0 a 65535' },
-  { valor: 'i16', texto: 'int16', titulo: 'De a 2 bytes, de -32768 a 32767' },
-  { valor: 'u32', texto: 'uint32', titulo: 'De a 4 bytes, sin signo' },
-  { valor: 'i32', texto: 'int32', titulo: 'De a 4 bytes, con signo' },
-  { valor: 'f32', texto: 'float32', titulo: 'De a 4 bytes, coma flotante (el float de Arduino)' },
+  opcion('ascii'),
+  opcion('u8'),
+  opcion('i8'),
+  opcion('u16'),
+  opcion('i16'),
+  opcion('u32'),
+  opcion('i32'),
+  opcion('f32'),
 ];
 
 /** Bytes de cada número. */
@@ -29,6 +38,9 @@ export function anchoColumna(como: LeerComo, porFila: number): number {
   return cuantos * (ANCHO[como] + 1) - 1;
 }
 
+/** Un número con un decimal en el idioma elegido (0,0 o 0.0): de ahí sale la coma decimal. */
+const conDecimal = formatoNumero({ minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false });
+
 /** Un float32 en pocas letras: hasta 6 cifras, y en notación científica si es muy grande o muy chico. */
 export function flotante(v: number): string {
   if (Number.isNaN(v)) return 'NaN';
@@ -36,7 +48,8 @@ export function flotante(v: number): string {
   if (v === 0) return '0';
   const a = Math.abs(v);
   const s = a >= 0.01 && a < 1e7 ? String(Number(v.toPrecision(6))) : v.toExponential(3).replace(/\.?0+e/, 'e');
-  return s.replace('.', ',');
+  // La coma decimal del idioma: 23,5 en castellano, 23.5 en inglés
+  return s.replace('.', conDecimal(0).charAt(1));
 }
 
 /**

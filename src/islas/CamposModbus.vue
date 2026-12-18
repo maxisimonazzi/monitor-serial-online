@@ -3,16 +3,17 @@
 // desde qué registro y cuántos, o lo que se escribe. Lo que se escribe mal queda como NaN en el pedido,
 // así la barra muestra qué falta en lugar de la trama.
 import { computed, ref, watch } from 'vue';
+import { t } from '../idiomas/index.ts';
 import { leerValores, type FuncionPedido, type Pedido } from '../lib/modbus.ts';
 
 const pedido = defineModel<Pedido>({ required: true });
 defineProps<{ desactivado: boolean }>();
 
 const FUNCIONES: { valor: FuncionPedido; texto: string; titulo: string }[] = [
-  { valor: 3, texto: '03 Leer registros', titulo: 'Read Holding Registers: lee de 1 a 125 registros' },
-  { valor: 4, texto: '04 Leer de entrada', titulo: 'Read Input Registers: lee registros de entrada, los que solo se leen' },
-  { valor: 6, texto: '06 Escribir uno', titulo: 'Write Single Register: escribe un registro' },
-  { valor: 16, texto: '16 Escribir varios', titulo: 'Write Multiple Registers: escribe de 1 a 123 registros seguidos' },
+  { valor: 3, texto: t.camposModbus.leerRegistros, titulo: t.camposModbus.ayudaLeerRegistros },
+  { valor: 4, texto: t.camposModbus.leerDeEntrada, titulo: t.camposModbus.ayudaLeerDeEntrada },
+  { valor: 6, texto: t.camposModbus.escribirUno, titulo: t.camposModbus.ayudaEscribirUno },
+  { valor: 16, texto: t.camposModbus.escribirVarios, titulo: t.camposModbus.ayudaEscribirVarios },
 ];
 
 /** Un número en decimal o en hex con 0x; NaN si no es eso. */
@@ -46,22 +47,22 @@ watch([esclavo, desde, cantidad, valores], () => {
 </script>
 
 <template>
-  <div class="campos-modbus" role="group" aria-label="Pedido Modbus">
-    <label title="La dirección del esclavo: de 1 a 247, o 0 para mandarle a todos (sin respuesta)">
-      Esclavo <input v-model="esclavo" inputmode="numeric" autocomplete="off" size="3" :disabled="desactivado" :aria-invalid="Number.isNaN(pedido.esclavo)" />
+  <div class="campos-modbus" role="group" :aria-label="t.camposModbus.pedido">
+    <label :title="t.camposModbus.ayudaEsclavo">
+      {{ t.camposModbus.esclavo }} <input v-model="esclavo" inputmode="numeric" autocomplete="off" size="3" :disabled="desactivado" :aria-invalid="Number.isNaN(pedido.esclavo)" />
     </label>
-    <select v-model.number="funcion" aria-label="Función" :title="FUNCIONES.find((f) => f.valor === funcion)?.titulo" :disabled="desactivado">
+    <select v-model.number="funcion" :aria-label="t.camposModbus.funcion" :title="FUNCIONES.find((f) => f.valor === funcion)?.titulo" :disabled="desactivado">
       <option v-for="f in FUNCIONES" :key="f.valor" :value="f.valor">{{ f.texto }}</option>
     </select>
-    <label title="El primer registro, como va en la trama: el 40001 de los manuales es el 0">
-      {{ pedido.funcion === 6 ? 'Registro' : 'Desde' }}
+    <label :title="t.camposModbus.ayudaDesde">
+      {{ pedido.funcion === 6 ? t.camposModbus.registro : t.camposModbus.desde }}
       <input v-model="desde" inputmode="numeric" autocomplete="off" size="5" :disabled="desactivado" :aria-invalid="Number.isNaN(pedido.desde)" />
     </label>
-    <label v-if="lee" title="Cuántos registros leer, de 1 a 125">
-      Cantidad <input v-model="cantidad" inputmode="numeric" autocomplete="off" size="3" :disabled="desactivado" :aria-invalid="Number.isNaN(pedido.cantidad)" />
+    <label v-if="lee" :title="t.camposModbus.ayudaCantidad">
+      {{ t.camposModbus.cantidad }} <input v-model="cantidad" inputmode="numeric" autocomplete="off" size="3" :disabled="desactivado" :aria-invalid="Number.isNaN(pedido.cantidad)" />
     </label>
-    <label v-else :class="{ valores: pedido.funcion === 16 }" title="En decimal (de -32768 a 65535) o en hex con 0x; varios, separados por espacios">
-      {{ pedido.funcion === 6 ? 'Valor' : 'Valores' }}
+    <label v-else :class="{ valores: pedido.funcion === 16 }" :title="t.camposModbus.ayudaValores">
+      {{ pedido.funcion === 6 ? t.camposModbus.valor : t.camposModbus.valores }}
       <input
         v-model="valores"
         autocomplete="off"

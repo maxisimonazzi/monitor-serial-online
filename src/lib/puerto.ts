@@ -1,5 +1,7 @@
 // El puerto serie, con Web Serial: abrir, leer sin parar, escribir, manejar DTR y RTS, y cerrar.
 
+import { t } from '../idiomas/index.ts';
+
 export interface Opciones {
   baudios: number;
   datos: 7 | 8;
@@ -71,11 +73,9 @@ export function resumen(op: Opciones): string {
  * vacía y Firefox lo toma como fin de los datos (bug 2053974 de Mozilla). Chrome no termina la lectura así.
  */
 export function mensajeLecturaCortada(agente: string, info: SerialPortInfo | null): string {
-  if (!/firefox\//i.test(agente)) return 'El navegador cortó la lectura con la placa enchufada';
-  if (info?.usbVendorId === 0x1a86 && /windows/i.test(agente)) {
-    return 'Firefox cortó la lectura con la placa enchufada. Pasa en Windows con algunos drivers de WCH (CH340, CH9102): probá con Chrome o Edge, o actualizá el driver';
-  }
-  return 'Firefox cortó la lectura con la placa enchufada. Probá con Chrome o Edge';
+  if (!/firefox\//i.test(agente)) return t.puerto.lecturaCortada;
+  if (info?.usbVendorId === 0x1a86 && /windows/i.test(agente)) return t.puerto.lecturaCortadaWch;
+  return t.puerto.lecturaCortadaFirefox;
 }
 
 export class Puerto {
@@ -118,7 +118,7 @@ export class Puerto {
   }
 
   async abrir(port: SerialPort, op: Opciones, senales: Senales): Promise<void> {
-    if (enUso.has(port)) throw new DOMException('Ese puerto ya está abierto en otra pestaña del monitor', 'EnUsoError');
+    if (enUso.has(port)) throw new DOMException(t.puerto.enOtraPestana, 'EnUsoError');
     this.port = port;
     this.flujo = op.flujo;
     this.lectura = null;
@@ -184,7 +184,7 @@ export class Puerto {
   escribir(bytes: Uint8Array): Promise<void> {
     const port = this.port;
     const tanda = this.escritura.then(async () => {
-      if (!port?.writable) throw new Error('El puerto no está abierto');
+      if (!port?.writable) throw new Error(t.puerto.noEstaAbierto);
       const escritor = port.writable.getWriter();
       this.escritor = escritor;
       try {
@@ -205,7 +205,7 @@ export class Puerto {
   mandarBreak(ms: number, esperar: (ms: number) => Promise<void>): Promise<void> {
     const port = this.port;
     const tanda = this.escritura.then(async () => {
-      if (!port || !this.abierto) throw new Error('El puerto no está abierto');
+      if (!port || !this.abierto) throw new Error(t.puerto.noEstaAbierto);
       await port.setSignals({ break: true });
       try {
         await esperar(ms);
@@ -250,7 +250,7 @@ export class Puerto {
         const nombre = (e as DOMException)?.name ?? 'Error';
         if (this.cerrando) break;
         if (RECUPERABLES.has(nombre)) this.eventos.errorLinea(nombre);
-        else perdido = nombre === 'NetworkError' ? 'Se desconectó la placa' : `Falló la lectura (${nombre})`;
+        else perdido = nombre === 'NetworkError' ? t.puerto.seDesconecto : t.puerto.fallaLectura(nombre);
       } finally {
         lector.releaseLock();
         this.lector = null;
@@ -270,7 +270,7 @@ export class Puerto {
       // ya estaba cerrado
     }
     if (cortada) this.eventos.perdido(mensajeLecturaCortada(agente(), port.getInfo()), false);
-    else this.eventos.perdido(perdido || 'Se desconectó la placa', true);
+    else this.eventos.perdido(perdido || t.puerto.seDesconecto, true);
   }
 
   /** Espera un poco el aviso de que se desenchufó el puerto. */

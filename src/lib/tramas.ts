@@ -6,6 +6,7 @@
 // en dos pedazos separados por varios milisegundos. Por eso hay un mínimo, más alto con Modbus, que
 // igual corta apenas la trama está entera (el CRC dice dónde termina).
 
+import { t } from '../idiomas/index.ts';
 import type { LeerComo, Orden } from './numeros.ts';
 import type { Opciones } from './puerto.ts';
 import type { Corte } from './registro.ts';
@@ -13,17 +14,20 @@ import type { Derecha } from './vista-consola.ts';
 
 export type ModoTramas = 'lineas' | 'terminal' | 'silencio' | 'largo' | 'modbus' | 'nmea';
 
+/** Un modo, con su nombre y su ayuda del diccionario (se leen al usarlos: siguen al idioma). */
+const opcion = (valor: ModoTramas) => ({
+  valor,
+  get texto() { return t.tramas.modos[valor].texto; },
+  get titulo() { return t.tramas.modos[valor].titulo; },
+});
+
 export const MODOS_TRAMAS: { valor: ModoTramas; texto: string; titulo: string }[] = [
-  { valor: 'lineas', texto: 'Líneas', titulo: 'Texto: corta en cada fin de línea (LF, CR LF o CR)' },
-  {
-    valor: 'terminal',
-    texto: 'Terminal',
-    titulo: 'Texto como en una terminal: el CR solo vuelve al principio del renglón, así las barras de progreso y los valores que se reescriben quedan en una sola línea',
-  },
-  { valor: 'silencio', texto: 'Por silencio', titulo: 'Datos binarios: corta cuando la línea queda callada un rato' },
-  { valor: 'largo', texto: 'Largo fijo', titulo: 'Datos binarios: corta cada tantos bytes' },
-  { valor: 'modbus', texto: 'Modbus RTU', titulo: 'Corta en cada trama, revisa el CRC y dice qué pide o contesta cada una' },
-  { valor: 'nmea', texto: 'NMEA (GPS)', titulo: 'Líneas de un GPS: revisa el checksum, resalta el tipo y muestra la posición' },
+  opcion('lineas'),
+  opcion('terminal'),
+  opcion('silencio'),
+  opcion('largo'),
+  opcion('modbus'),
+  opcion('nmea'),
 ];
 
 export interface Tramas {
@@ -82,6 +86,6 @@ export function derechaDe(t: Tramas): Derecha {
 /** Las opciones de "Leer como" que tienen sentido con este modo. */
 export function lecturasDe(modo: ModoTramas, lecturas: { valor: LeerComo; texto: string; titulo: string }[]) {
   const lista: { valor: Derecha; texto: string; titulo: string }[] = [...lecturas];
-  if (modo === 'modbus') lista.unshift({ valor: 'modbus', texto: 'Trama Modbus', titulo: 'Qué pide o contesta cada trama, y si el CRC está bien' });
+  if (modo === 'modbus') lista.unshift({ valor: 'modbus', ...t.tramas.leerModbus });
   return lista;
 }

@@ -10,6 +10,16 @@ const VERSION = '__VERSION__';
 const ARCHIVOS = __ARCHIVOS__;
 const GUARDADO = `monitor-serie-${VERSION}`;
 const BASE = new URL('./', self.location).pathname;
+// Las páginas (una por idioma), de la carpeta más larga a la más corta: la raíz va última
+const PAGINAS = ARCHIVOS.filter((a) => a === '' || a.endsWith('/'))
+  .map((a) => BASE + a)
+  .sort((a, b) => b.length - a.length);
+
+/** La página de una dirección: su carpeta, o la principal si no es de ninguna. */
+function paginaDe(ruta) {
+  const carpeta = ruta.endsWith('/') ? ruta : `${ruta}/`;
+  return PAGINAS.find((p) => carpeta.startsWith(p)) ?? BASE;
+}
 
 self.addEventListener('install', (evento) => {
   evento.waitUntil(caches.open(GUARDADO).then((c) => c.addAll(ARCHIVOS.map((a) => BASE + a))));
@@ -33,17 +43,19 @@ self.addEventListener('fetch', (evento) => {
   if (url.origin !== self.location.origin || !url.pathname.startsWith(BASE)) return;
 
   if (pedido.mode === 'navigate') {
+    // Cada idioma tiene su página: se guarda y, sin red, se busca por su carpeta
     evento.respondWith(
       (async () => {
         try {
           const respuesta = await fetch(pedido);
           if (respuesta.ok) {
             const copia = respuesta.clone();
-            caches.open(GUARDADO).then((c) => c.put(BASE, copia));
+            const pagina = paginaDe(new URL(respuesta.url || pedido.url).pathname);
+            caches.open(GUARDADO).then((c) => c.put(pagina, copia));
           }
           return respuesta;
         } catch {
-          return (await caches.match(BASE)) ?? (await caches.match(pedido)) ?? Response.error();
+          return (await caches.match(paginaDe(url.pathname))) ?? (await caches.match(BASE)) ?? Response.error();
         }
       })(),
     );

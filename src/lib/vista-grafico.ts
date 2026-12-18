@@ -1,10 +1,20 @@
 // El gráfico en un canvas, dibujado a mano: grilla en serigrafía y una curva por serie con los
 // colores de los materiales de la placa. El eje X es el tiempo hasta ahora; el Y se ajusta solo.
 
+import { formatoNumero, t } from '../idiomas/index.ts';
 import type { Serie, Series } from './series.ts';
 
 /** Muestras que entran en el ancho del gráfico: definen cuánto tiempo se ve. */
 const MUESTRAS_A_LA_VISTA = 400;
+
+/** Los formatos de los números del eje Y, uno por cantidad de decimales: se arma cada uno la primera vez. */
+const formatosEje = new Map<number, (n: number) => string>();
+
+function formatoEje(decimales: number): (n: number) => string {
+  let formato = formatosEje.get(decimales);
+  if (!formato) formatosEje.set(decimales, (formato = formatoNumero({ minimumFractionDigits: decimales, maximumFractionDigits: decimales })));
+  return formato;
+}
 
 /** Colores de las series, en un orden que se distingue: oro, estaño, cobre, serigrafía. Después se repiten punteados. */
 const COLORES = ['--gold', '--estano', '--cu-lit', '--silk-2'];
@@ -103,7 +113,7 @@ export class VistaGrafico {
 
     // Grilla y números del eje Y
     const decimales = Math.max(0, -Math.floor(Math.log10(paso)));
-    const numero = new Intl.NumberFormat('es-AR', { minimumFractionDigits: decimales, maximumFractionDigits: decimales });
+    const numero = formatoEje(decimales);
     c.lineWidth = 1;
     c.strokeStyle = 'rgba(236, 235, 228, 0.10)';
     c.fillStyle = color('--silk-3');
@@ -116,7 +126,7 @@ export class VistaGrafico {
       c.moveTo(izq, py);
       c.lineTo(W - der, py);
       c.stroke();
-      c.fillText(numero.format(Math.abs(v) < paso / 1e6 ? 0 : v), izq - 10, py);
+      c.fillText(numero(Math.abs(v) < paso / 1e6 ? 0 : v), izq - 10, py);
     }
 
     // Marcas del eje X: segundos (o minutos) hasta ahora
@@ -130,7 +140,7 @@ export class VistaGrafico {
       c.fillText(s >= 120 && s % 60 === 0 ? `−${s / 60} min` : `−${s} s`, px, H - abajo + 9);
     }
     c.textAlign = 'right';
-    c.fillText('ahora', W - der, H - abajo + 9);
+    c.fillText(t.vistaGrafico.ahora, W - der, H - abajo + 9);
 
     // Curvas
     c.save();

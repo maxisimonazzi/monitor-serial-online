@@ -4,6 +4,7 @@
 // LEDs los mueve Monitor (lib/monitor.ts) sin pasar por Vue. Los comandos, las reglas y los perfiles son
 // de todas las pestañas (los trae Monitor.vue): cada una muestra los de siempre y los de su perfil.
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from 'vue';
+import { formatoNumero, t } from '../idiomas/index.ts';
 import { DURACIONES_BREAK, VELOCIDADES, velocidadValida, type Comando, type Perfil, type Vista } from '../lib/ajustes.ts';
 import { PAUSAS, PEDAZOS } from '../lib/archivo.ts';
 import { prepararEnvio } from '../lib/envio.ts';
@@ -27,16 +28,17 @@ import MenuMas from './MenuMas.vue';
 import Segmentos from './Segmentos.vue';
 import { COMUN, monitores, sesionesGuardadas, type SesionVista } from './comun.ts';
 
+// Las listas de opciones se arman con cada pestaña, ya con el idioma puesto
 const VISTAS: { valor: Vista; texto: string }[] = [
-  { valor: 'texto', texto: 'Texto' },
-  { valor: 'hex', texto: 'Hex' },
-  { valor: 'bin', texto: 'Bin' },
-  { valor: 'grafico', texto: 'Gráfico' },
+  { valor: 'texto', texto: t.sesion.consola.vistas.texto },
+  { valor: 'hex', texto: t.sesion.consola.vistas.hex },
+  { valor: 'bin', texto: t.sesion.consola.vistas.bin },
+  { valor: 'grafico', texto: t.sesion.consola.vistas.grafico },
 ];
 const HORAS: { valor: Hora; texto: string; titulo: string }[] = [
-  { valor: 'no', texto: 'No', titulo: 'Sin hora' },
-  { valor: 'reloj', texto: 'Reloj', titulo: 'La hora en que llegó cada línea' },
-  { valor: 'delta', texto: 'Delta', titulo: 'Segundos desde la línea anterior' },
+  { valor: 'no', texto: t.sesion.consola.horas.no, titulo: t.sesion.consola.ayudaHoras.no },
+  { valor: 'reloj', texto: t.sesion.consola.horas.reloj, titulo: t.sesion.consola.ayudaHoras.reloj },
+  { valor: 'delta', texto: t.sesion.consola.horas.delta, titulo: t.sesion.consola.ayudaHoras.delta },
 ];
 const DATOS = [
   { valor: 7 as const, texto: '7' },
@@ -53,15 +55,13 @@ const ENTRADAS = [
   { clave: 'ri', texto: 'RI', titulo: 'Ring Indicator' },
 ] as const;
 const ORDENES: { valor: Orden; texto: string; titulo: string }[] = [
-  { valor: 'le', texto: 'LE', titulo: 'Little endian: primero el byte menos significativo (Arduino, ESP32, STM32)' },
-  { valor: 'be', texto: 'BE', titulo: 'Big endian: primero el byte más significativo (Modbus y los protocolos de red)' },
+  { valor: 'le', texto: 'LE', titulo: t.sesion.tramas.ayudaLe },
+  { valor: 'be', texto: 'BE', titulo: t.sesion.tramas.ayudaBe },
 ];
-const AYUDA_SILENCIO =
-  'Cuando la línea queda callada este tiempo, la trama se corta. Vacío es automático: 3,5 caracteres a la velocidad del puerto, y no menos de 5 ms (20 ms con Modbus) porque por USB los bytes llegan de a tandas.';
 const PESTANAS = [
-  { valor: 'comandos', texto: 'Comandos' },
-  { valor: 'reglas', texto: 'Reglas' },
-  { valor: 'perfiles', texto: 'Perfiles' },
+  { valor: 'comandos', texto: t.sesion.paneles.comandos },
+  { valor: 'reglas', texto: t.sesion.paneles.reglas },
+  { valor: 'perfiles', texto: t.sesion.paneles.perfiles },
 ] as const;
 
 /** Los archivos más grandes que esto no se mandan: se leen enteros a la memoria antes de salir. */
@@ -154,16 +154,16 @@ const multibyte = computed(() => {
   const l = ajustes.tramas.leer;
   return l !== 'modbus' && TAMANO[l] > 1;
 });
-const unDecimal = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 });
-const silencioAuto = computed(() => unDecimal.format(silencioAutomatico(ajustes.tramas.modo, ajustes.opciones)));
+const unDecimal = formatoNumero({ maximumFractionDigits: 1 });
+const silencioAuto = computed(() => unDecimal(silencioAutomatico(ajustes.tramas.modo, ajustes.opciones)));
 
 /** Un número que se escribe en un campo: se aplica cuando es válido; vacío vale `vacio` (si se permite). */
 function campoNumero(leer: () => number, poner: (n: number) => void, min: number, max: number, vacio: number | null) {
   const mostrar = (n: number) => (vacio !== null && n === vacio ? '' : String(n));
   const texto = ref(mostrar(leer()));
   const malo = ref(false);
-  watch(texto, (t) => {
-    const s = t.trim();
+  watch(texto, (escrito) => {
+    const s = escrito.trim();
     const n = s === '' && vacio !== null ? vacio : /^\d{1,6}$/.test(s) ? Number(s) : NaN;
     malo.value = !(n === vacio || (n >= min && n <= max));
     if (!malo.value && n !== leer()) poner(n);
@@ -180,33 +180,34 @@ const largo = campoNumero(() => ajustes.tramas.largo, (n) => (ajustes.tramas.lar
 const titulo = computed(() => {
   switch (estado.value) {
     case 'sin-soporte':
-      return 'Sin acceso al puerto serie';
+      return t.sesion.puerto.sinAcceso;
     case 'abriendo':
-      return 'Abriendo…';
+      return t.sesion.puerto.abriendo;
     case 'cerrando':
-      return 'Cerrando…';
+      return t.sesion.puerto.cerrando;
     case 'esperando':
-      return 'Esperando la placa…';
+      return t.sesion.puerto.esperando;
     default:
-      return puerto.nombre || 'Sin puerto';
+      return puerto.nombre || t.sesion.puerto.sinPuerto;
   }
 });
 const subtitulo = computed(() => {
-  if (estado.value === 'sin-soporte') return 'usá Chrome o Edge';
-  if (esperando.value) return 'cuando vuelva, se conecta sola';
+  if (estado.value === 'sin-soporte') return t.sesion.puerto.usaChrome;
+  if (esperando.value) return t.sesion.puerto.vuelveSola;
   if (conectado.value) return puerto.id || resumen(ajustes.opciones);
-  return puerto.nombre ? 'desconectado' : 'elegilo con Conectar';
+  return puerto.nombre ? t.sesion.puerto.desconectado : t.sesion.puerto.elegilo;
 });
 const cuentaBusqueda = computed(() => {
   if (!textoBuscar.value) return '';
-  if (busqueda.error) return 'Expresión mal escrita';
+  if (busqueda.error) return t.sesion.buscar.malEscrita;
+  // Los puntos suspensivos dicen que todavía está buscando
   const falta = busqueda.alDia ? '' : '…';
-  if (busqueda.total === 0) return busqueda.alDia ? 'Ninguna' : 'Buscando…';
-  if (busqueda.actual) return `${entero(busqueda.actual)} de ${entero(busqueda.total)}${falta}`;
-  return `${entero(busqueda.total)} ${busqueda.total === 1 ? 'línea' : 'líneas'}${falta}`;
+  if (busqueda.total === 0) return busqueda.alDia ? t.sesion.buscar.ninguna : t.sesion.buscar.buscando;
+  if (busqueda.actual) return `${t.sesion.deTotal(entero(busqueda.actual), entero(busqueda.total))}${falta}`;
+  return `${t.sesion.buscar.lineas(busqueda.total, entero(busqueda.total))}${falta}`;
 });
 
-const numeroSerie = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 3 });
+const numeroSerie = formatoNumero({ maximumFractionDigits: 3 });
 
 function actualizar(): void {
   if (!monitor) return;
@@ -253,7 +254,7 @@ function leerSeries(): void {
     return {
       nombre: x.nombre,
       visible: x.visible,
-      ultimo: Number.isFinite(ultimo) ? numeroSerie.format(ultimo) : '–',
+      ultimo: Number.isFinite(ultimo) ? numeroSerie(ultimo) : '–',
       color: `var(${estilo.variable})`,
       variable: estilo.variable,
       punteada: estilo.punteada,
@@ -370,7 +371,7 @@ function exportar(): void {
 }
 
 function exportarCsv(): void {
-  if (monitor && !monitor.exportarCsv()) error.value = 'Todavía no llegaron números para exportar';
+  if (monitor && !monitor.exportarCsv()) error.value = t.sesion.consola.sinNumerosCsv;
 }
 
 function guardarImagen(): void {
@@ -421,12 +422,12 @@ function irAHora(): void {
   if (!monitor || !horaIr.value) return;
   const ms = leerHora(horaIr.value);
   if (Number.isNaN(ms)) {
-    avisoHora.value = 'Escribí una hora, como 14:03:21';
+    avisoHora.value = t.sesion.buscar.escribiHora;
     return;
   }
   const r = monitor.irAHora(ms);
   // Se va igual a la punta que corresponde, y se dice por qué
-  avisoHora.value = r === 'antes' ? 'Antes de lo primero' : r === 'despues' ? 'Después de lo último' : '';
+  avisoHora.value = r === 'antes' ? t.sesion.buscar.antesDeTodo : r === 'despues' ? t.sesion.buscar.despuesDeTodo : '';
   leerPosicion();
 }
 
@@ -501,7 +502,7 @@ function alElegirArchivo(): void {
 
 function elegirArchivo(f: File): void {
   if (mandandoArchivo.value) return;
-  error.value = f.size > ARCHIVO_MAXIMO ? `«${f.name}» es muy grande: se mandan hasta ${tamano(ARCHIVO_MAXIMO)}` : f.size ? '' : `«${f.name}» está vacío`;
+  error.value = f.size > ARCHIVO_MAXIMO ? t.sesion.archivo.muyGrande(f.name, tamano(ARCHIVO_MAXIMO)) : f.size ? '' : t.sesion.archivo.vacio(f.name);
   if (error.value) return;
   archivoElegido.value = f;
   verArchivo.value = true;
@@ -514,7 +515,7 @@ async function mandarArchivo(): Promise<void> {
   try {
     datos = new Uint8Array(await f.arrayBuffer());
   } catch {
-    error.value = `No se pudo leer «${f.name}»`;
+    error.value = t.sesion.archivo.noSeLeyo(f.name);
     return;
   }
   archivoElegido.value = null;
@@ -709,17 +710,17 @@ onBeforeUnmount(() => {
 <template>
   <div class="app">
     <!-- Barra del puerto: conectar y cómo se habla -->
-    <section class="puerto" aria-label="Puerto">
+    <section class="puerto" :aria-label="t.sesion.puerto.region">
       <button
         class="boton"
         :class="{ 'boton-sec': conectado || esperando }"
         type="button"
         :disabled="estado === 'sin-soporte' || ocupado"
-        :title="esperando ? 'Deja de esperar a la placa' : undefined"
+        :title="esperando ? t.sesion.puerto.ayudaNoEsperar : undefined"
         @click="alternarConexion"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7V3M15 7V3M7 7h10v5a5 5 0 0 1-10 0V7ZM12 17v4" /></svg>
-        <span>{{ conectado ? 'Desconectar' : esperando ? 'No esperar' : 'Conectar' }}</span>
+        <span>{{ conectado ? t.sesion.puerto.desconectar : esperando ? t.sesion.puerto.noEsperar : t.sesion.puerto.conectar }}</span>
       </button>
 
       <div class="estado" role="status">
@@ -738,17 +739,17 @@ onBeforeUnmount(() => {
       <span class="separador" aria-hidden="true"></span>
 
       <div class="control">
-        <label :for="`${uid}-velocidad`">Velocidad</label>
+        <label :for="`${uid}-velocidad`">{{ t.sesion.puerto.velocidad }}</label>
         <div class="velocidad">
           <select
             :id="`${uid}-velocidad`"
             v-model="velocidadElegida"
             class="numero"
-            title="Baudios. Cambiarla con el puerto abierto lo cierra y lo vuelve a abrir."
+            :title="t.sesion.puerto.ayudaVelocidad"
             :disabled="ocupado"
           >
             <option v-for="v in VELOCIDADES" :key="v" :value="String(v)">{{ v }}</option>
-            <option value="otra">Otra…</option>
+            <option value="otra">{{ t.sesion.puerto.otra }}</option>
           </select>
           <input
             v-if="velocidadElegida === 'otra'"
@@ -757,9 +758,9 @@ onBeforeUnmount(() => {
             class="numero"
             inputmode="numeric"
             autocomplete="off"
-            aria-label="Otra velocidad, en baudios"
+            :aria-label="t.sesion.puerto.otraVelocidad"
             :aria-invalid="velocidadMala"
-            :title="velocidadMala ? 'Escribí un número entero de baudios, por ejemplo 115200' : 'Los baudios, a mano. Se usan al apretar Enter o al salir del campo.'"
+            :title="velocidadMala ? t.sesion.puerto.velocidadMala : t.sesion.puerto.ayudaOtraVelocidad"
             :disabled="ocupado"
             @input="velocidadMala = false"
             @change="aplicarVelocidad"
@@ -769,38 +770,38 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="control">
-        Datos
-        <Segmentos v-model="ajustes.opciones.datos" :opciones="DATOS" etiqueta="Bits de datos" :desactivado="ocupado" />
+        {{ t.sesion.puerto.datos }}
+        <Segmentos v-model="ajustes.opciones.datos" :opciones="DATOS" :etiqueta="t.sesion.puerto.bitsDatos" :desactivado="ocupado" />
       </div>
 
       <label class="control">
-        Paridad
+        {{ t.sesion.puerto.paridad }}
         <select v-model="ajustes.opciones.paridad" :disabled="ocupado">
-          <option value="none">Ninguna</option>
-          <option value="even">Par</option>
-          <option value="odd">Impar</option>
+          <option value="none">{{ t.sesion.puerto.ninguna }}</option>
+          <option value="even">{{ t.sesion.puerto.par }}</option>
+          <option value="odd">{{ t.sesion.puerto.impar }}</option>
         </select>
       </label>
 
       <div class="control">
-        Parada
-        <Segmentos v-model="ajustes.opciones.parada" :opciones="PARADAS" etiqueta="Bits de parada" :desactivado="ocupado" />
+        {{ t.sesion.puerto.parada }}
+        <Segmentos v-model="ajustes.opciones.parada" :opciones="PARADAS" :etiqueta="t.sesion.puerto.bitsParada" :desactivado="ocupado" />
       </div>
 
       <label class="control">
-        Control de flujo
+        {{ t.sesion.puerto.flujo }}
         <select
           v-model="ajustes.opciones.flujo"
           :disabled="ocupado"
-          :title="ajustes.opciones.flujo === 'hardware' ? 'Por hardware: el adaptador maneja RTS y CTS' : 'Sin control de flujo'"
+          :title="ajustes.opciones.flujo === 'hardware' ? t.sesion.puerto.ayudaFlujoHardware : t.sesion.puerto.ayudaSinFlujo"
         >
-          <option value="none">Ninguno</option>
+          <option value="none">{{ t.sesion.puerto.ninguno }}</option>
           <option value="hardware">RTS/CTS</option>
         </select>
       </label>
 
       <label class="control">
-        Tramas
+        {{ t.sesion.puerto.tramas }}
         <select v-model="ajustes.tramas.modo" :title="MODOS_TRAMAS.find((m) => m.valor === ajustes.tramas.modo)?.titulo">
           <option v-for="m in MODOS_TRAMAS" :key="m.valor" :value="m.valor" :title="m.titulo">{{ m.texto }}</option>
         </select>
@@ -809,43 +810,43 @@ onBeforeUnmount(() => {
       <Interruptor
         v-model="ajustes.reconectar"
         class="reconectar"
-        texto="Reconectar sola"
-        titulo="Si la placa se desenchufa o se reinicia por USB (ESP32-S3, RP2040, Leonardo), la espera y vuelve a conectar con la misma configuración"
+        :texto="t.sesion.puerto.reconectar"
+        :titulo="t.sesion.puerto.ayudaReconectar"
       />
     </section>
 
     <main class="trabajo" @dragover="alArrastrar" @drop="alSoltar">
       <div class="columna-consola">
-        <section class="huella consola" data-ref="J1" aria-label="Consola">
+        <section class="huella consola" data-ref="J1" :aria-label="t.sesion.consola.region">
           <!-- En el celular quedan la vista y buscar; lo demás va en el menú "⋯" -->
           <div v-show="!vacio" class="barra-consola">
             <div class="grupo">
-              <span class="rotulo solo-ancho">Vista</span>
-              <Segmentos v-model="ajustes.vista" :opciones="VISTAS" etiqueta="Vista" chicos />
+              <span class="rotulo solo-ancho">{{ t.sesion.consola.vista }}</span>
+              <Segmentos v-model="ajustes.vista" :opciones="VISTAS" :etiqueta="t.sesion.consola.vista" chicos />
             </div>
             <div v-show="ajustes.vista !== 'grafico'" class="grupo solo-ancho">
-              <span class="rotulo">Hora</span>
-              <Segmentos v-model="ajustes.hora" :opciones="HORAS" etiqueta="Hora de cada línea" chicos />
+              <span class="rotulo">{{ t.sesion.consola.hora }}</span>
+              <Segmentos v-model="ajustes.hora" :opciones="HORAS" :etiqueta="t.sesion.consola.horaDeCadaLinea" chicos />
             </div>
             <span class="empuje"></span>
             <button
               v-if="ajustes.vista !== 'grafico'"
               class="boton boton-sec boton-chico"
               type="button"
-              aria-label="Buscar"
+              :aria-label="t.sesion.consola.buscar"
               :aria-pressed="buscando"
-              title="Buscar en todo lo que llegó, o ir a una hora (Ctrl+F)"
+              :title="t.sesion.consola.ayudaBuscar"
               @click="buscando ? cerrarBusqueda() : abrirBusqueda()"
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="m20 20-4.5-4.5" /></svg>
-              <span class="solo-ancho">Buscar</span>
+              <span class="solo-ancho">{{ t.sesion.consola.buscar }}</span>
             </button>
             <template v-else>
-              <button class="boton boton-sec boton-chico solo-ancho" type="button" :disabled="!series.length" title="Baja todos los números que llegaron, para abrirlos en una planilla" @click="exportarCsv">
+              <button class="boton boton-sec boton-chico solo-ancho" type="button" :disabled="!series.length" :title="t.sesion.consola.ayudaCsv" @click="exportarCsv">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
                 CSV
               </button>
-              <button class="boton boton-sec boton-chico solo-ancho" type="button" :disabled="!series.length" title="Guarda el gráfico como imagen" @click="guardarImagen">
+              <button class="boton boton-sec boton-chico solo-ancho" type="button" :disabled="!series.length" :title="t.sesion.consola.ayudaPng" @click="guardarImagen">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1" /><path d="m4 16 5-5 4 4 2-2 5 5" /></svg>
                 PNG
               </button>
@@ -855,30 +856,34 @@ onBeforeUnmount(() => {
               class="boton boton-sec boton-chico grabar solo-ancho"
               type="button"
               :aria-pressed="grabacion.activa"
-              :title="grabacion.activa ? `Deja de grabar en ${grabacion.nombre}` : 'Graba en un archivo lo que hay en la consola y todo lo que llegue, mientras llega'"
+              :title="grabacion.activa ? t.sesion.consola.ayudaParar(grabacion.nombre) : t.sesion.consola.ayudaGrabar"
               @click="alternarGrabacion"
             >
               <span class="punto" aria-hidden="true"></span>
-              {{ grabacion.activa ? 'Parar' : 'Grabar' }}
+              {{ grabacion.activa ? t.sesion.consola.parar : t.sesion.consola.grabar }}
             </button>
-            <button class="boton boton-sec boton-chico solo-ancho" type="button" title="Borra la consola, el gráfico y los contadores" @click="limpiar">
+            <button class="boton boton-sec boton-chico solo-ancho" type="button" :title="t.sesion.consola.ayudaLimpiar" @click="limpiar">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
-              <span class="leyenda">Limpiar</span>
+              <span class="leyenda">{{ t.sesion.consola.limpiar }}</span>
             </button>
             <button
               class="boton boton-sec boton-chico solo-ancho"
               type="button"
               :disabled="!hayDatos"
-              title="Baja todo lo que hay en la consola, con la hora como la estás viendo"
+              :title="t.sesion.consola.ayudaExportar"
               @click="exportar"
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
-              <span class="leyenda">Exportar .txt</span>
+              <span class="leyenda">{{ t.sesion.consola.exportar }}</span>
             </button>
-            <MenuMas class="solo-angosto" etiqueta="Más opciones de la consola" :titulo="ajustes.vista === 'grafico' ? 'Bajar, grabar y limpiar' : 'Hora, grabar, limpiar y exportar'">
+            <MenuMas
+              class="solo-angosto"
+              :etiqueta="t.sesion.consola.masOpciones"
+              :titulo="ajustes.vista === 'grafico' ? t.sesion.consola.ayudaMasGrafico : t.sesion.consola.ayudaMas"
+            >
               <template v-if="ajustes.vista !== 'grafico'">
-                <div role="group" aria-label="Hora de cada línea">
-                  <span class="menu-rotulo" aria-hidden="true">Hora</span>
+                <div role="group" :aria-label="t.sesion.consola.horaDeCadaLinea">
+                  <span class="menu-rotulo" aria-hidden="true">{{ t.sesion.consola.hora }}</span>
                   <button v-for="h in HORAS" :key="h.valor" type="button" role="menuitemradio" :aria-checked="ajustes.hora === h.valor" :title="h.titulo" @click="ajustes.hora = h.valor">
                     {{ h.texto }}
                   </button>
@@ -888,29 +893,29 @@ onBeforeUnmount(() => {
               <template v-else>
                 <button type="button" :disabled="!series.length" @click="exportarCsv">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
-                  Bajar los números (CSV)
+                  {{ t.sesion.consola.bajarCsv }}
                 </button>
                 <button type="button" :disabled="!series.length" @click="guardarImagen">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1" /><path d="m4 16 5-5 4 4 2-2 5 5" /></svg>
-                  Guardar el gráfico (PNG)
+                  {{ t.sesion.consola.guardarPng }}
                 </button>
               </template>
               <button v-if="sePuedeGrabar" type="button" class="grabar" :class="{ activa: grabacion.activa }" @click="alternarGrabacion">
                 <span class="icono" aria-hidden="true"><span class="punto"></span></span>
-                {{ grabacion.activa ? 'Parar la grabación' : 'Grabar en un archivo' }}
+                {{ grabacion.activa ? t.sesion.consola.pararGrabacion : t.sesion.consola.grabarEnArchivo }}
               </button>
               <button type="button" :disabled="!hayDatos" @click="exportar">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
-                Exportar .txt
+                {{ t.sesion.consola.exportar }}
               </button>
               <button type="button" :disabled="!libre" @click="pedirArchivo">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L14 7" /></svg>
-                Mandar un archivo
+                {{ t.sesion.consola.mandarArchivo }}
               </button>
               <hr aria-hidden="true" />
               <button type="button" @click="limpiar">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
-                Limpiar
+                {{ t.sesion.consola.limpiar }}
               </button>
             </MenuMas>
           </div>
@@ -918,25 +923,25 @@ onBeforeUnmount(() => {
           <div v-if="!vacio && ajustes.vista !== 'grafico' && hayBarraTramas" class="barra-tramas">
             <div v-if="ajustes.tramas.modo === 'nmea'" class="gps-caja">
               <table class="gps">
-                <caption class="solo-lector">Lo último que dijo el GPS</caption>
+                <caption class="solo-lector">{{ t.sesion.gps.titulo }}</caption>
                 <thead>
                   <tr>
                     <td></td>
-                    <th scope="col">Hora UTC</th>
-                    <th scope="col">Latitud</th>
-                    <th scope="col">Longitud</th>
-                    <th scope="col">Estado</th>
-                    <th scope="col">Satélites</th>
+                    <th scope="col">{{ t.sesion.gps.horaUtc }}</th>
+                    <th scope="col">{{ t.sesion.gps.latitud }}</th>
+                    <th scope="col">{{ t.sesion.gps.longitud }}</th>
+                    <th scope="col">{{ t.sesion.gps.estado }}</th>
+                    <th scope="col">{{ t.sesion.gps.satelites }}</th>
                     <th scope="col">HDOP</th>
-                    <th scope="col">Altura</th>
-                    <th scope="col">Fecha</th>
-                    <th scope="col">Velocidad</th>
-                    <th scope="col">Rumbo</th>
+                    <th scope="col">{{ t.sesion.gps.altura }}</th>
+                    <th scope="col">{{ t.sesion.gps.fecha }}</th>
+                    <th scope="col">{{ t.sesion.gps.velocidad }}</th>
+                    <th scope="col">{{ t.sesion.gps.rumbo }}</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
-                    <th scope="row" title="La posición y qué tan buena es (Global Positioning System Fix Data)">GGA</th>
+                    <th scope="row" :title="t.sesion.gps.ayudaGga">GGA</th>
                     <td>{{ gps.gga?.hora ?? '–' }}</td>
                     <td>{{ gps.gga?.lat ?? '–' }}</td>
                     <td>{{ gps.gga?.lon ?? '–' }}</td>
@@ -949,7 +954,7 @@ onBeforeUnmount(() => {
                     <td></td>
                   </tr>
                   <tr>
-                    <th scope="row" title="Lo mínimo recomendado: posición, velocidad, rumbo y fecha (Recommended Minimum)">RMC</th>
+                    <th scope="row" :title="t.sesion.gps.ayudaRmc">RMC</th>
                     <td>{{ gps.rmc?.hora ?? '–' }}</td>
                     <td>{{ gps.rmc?.lat ?? '–' }}</td>
                     <td>{{ gps.rmc?.lon ?? '–' }}</td>
@@ -965,15 +970,15 @@ onBeforeUnmount(() => {
               </table>
             </div>
             <template v-else>
-              <span v-if="enLineas" class="nota">Se corta en líneas. Para tramas binarias, elegí otro corte en «Tramas».</span>
+              <span v-if="enLineas" class="nota">{{ t.sesion.tramas.enLineas }}</span>
               <label v-else-if="ajustes.tramas.modo === 'largo'" class="dato">
-                Corta cada
-                <input v-model="largo.texto.value" class="numero" inputmode="numeric" autocomplete="off" size="4" :aria-invalid="largo.malo.value" title="De 1 a 4096 bytes" />
-                bytes
+                {{ t.sesion.tramas.cortaCada }}
+                <input v-model="largo.texto.value" class="numero" inputmode="numeric" autocomplete="off" size="4" :aria-invalid="largo.malo.value" :title="t.sesion.tramas.ayudaLargo" />
+                {{ t.sesion.tramas.bytes }}
               </label>
               <template v-else>
-                <label class="dato" :title="AYUDA_SILENCIO">
-                  {{ ajustes.tramas.modo === 'modbus' ? 'Corta en cada trama, o con' : 'Corta con' }}
+                <label class="dato" :title="t.sesion.tramas.ayudaSilencio">
+                  {{ ajustes.tramas.modo === 'modbus' ? t.sesion.tramas.cortaModbus : t.sesion.tramas.cortaCon }}
                   <input
                     v-model="silencio.texto.value"
                     class="numero"
@@ -983,19 +988,19 @@ onBeforeUnmount(() => {
                     :placeholder="silencioAuto"
                     :aria-invalid="silencio.malo.value"
                   />
-                  ms de silencio
+                  {{ t.sesion.tramas.msSilencio }}
                 </label>
-                <span v-if="!ajustes.tramas.silencio" class="nota" :title="AYUDA_SILENCIO">automático</span>
+                <span v-if="!ajustes.tramas.silencio" class="nota" :title="t.sesion.tramas.ayudaSilencio">{{ t.sesion.tramas.automatico }}</span>
               </template>
               <span class="empuje"></span>
               <template v-if="vistaBytes">
                 <label class="dato">
-                  Leer como
+                  {{ t.sesion.tramas.leerComo }}
                   <select v-model="ajustes.tramas.leer" :title="lecturas.find((l) => l.valor === ajustes.tramas.leer)?.titulo">
                     <option v-for="l in lecturas" :key="l.valor" :value="l.valor" :title="l.titulo">{{ l.texto }}</option>
                   </select>
                 </label>
-                <Segmentos v-model="ajustes.tramas.orden" :opciones="ORDENES" etiqueta="Orden de los bytes" chicos :desactivado="!multibyte" />
+                <Segmentos v-model="ajustes.tramas.orden" :opciones="ORDENES" :etiqueta="t.sesion.tramas.ordenBytes" chicos :desactivado="!multibyte" />
               </template>
             </template>
           </div>
@@ -1011,40 +1016,67 @@ onBeforeUnmount(() => {
                 autocapitalize="off"
                 spellcheck="false"
                 enterkeyhint="search"
-                placeholder="Buscar en todo lo que llegó"
-                aria-label="Buscar en la consola"
-                title="Un texto, o una expresión regular entre barras, como /error \d+/"
+                :placeholder="t.sesion.buscar.buscarEnTodo"
+                :aria-label="t.sesion.buscar.buscarEnConsola"
+                :title="t.sesion.buscar.ayudaTexto"
                 :aria-invalid="!!busqueda.error"
                 @keydown="teclaBuscar"
               />
               <span class="cuenta" :class="{ mal: busqueda.error }" :title="busqueda.error || undefined" aria-live="polite">{{ cuentaBusqueda }}</span>
-              <button class="boton boton-sec boton-mini" type="button" :disabled="!textoBuscar || !busqueda.total" title="Anterior (Shift+Enter)" aria-label="Anterior" @click="irA(-1)">
+              <button
+                class="boton boton-sec boton-mini"
+                type="button"
+                :disabled="!textoBuscar || !busqueda.total"
+                :title="t.sesion.buscar.ayudaAnterior"
+                :aria-label="t.sesion.buscar.anterior"
+                @click="irA(-1)"
+              >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
               </button>
-              <button class="boton boton-sec boton-mini" type="button" :disabled="!textoBuscar || !busqueda.total" title="Siguiente (Enter)" aria-label="Siguiente" @click="irA(1)">
+              <button
+                class="boton boton-sec boton-mini"
+                type="button"
+                :disabled="!textoBuscar || !busqueda.total"
+                :title="t.sesion.buscar.ayudaSiguiente"
+                :aria-label="t.sesion.buscar.siguiente"
+                @click="irA(1)"
+              >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
               </button>
               <button
                 class="boton boton-sec boton-mini aa"
                 type="button"
                 :aria-pressed="distinguir"
-                :title="distinguir ? 'Distingue mayúsculas de minúsculas' : 'No distingue mayúsculas de minúsculas'"
-                aria-label="Distinguir mayúsculas"
+                :title="distinguir ? t.sesion.buscar.distingue : t.sesion.buscar.noDistingue"
+                :aria-label="t.sesion.buscar.distinguir"
                 @click="distinguir = !distinguir"
               >
                 Aa
               </button>
-              <Interruptor v-model="filtrar" class="chico" texto="Solo esas líneas" titulo="Muestra solo las líneas que tienen lo buscado" :desactivado="!textoBuscar" />
+              <Interruptor
+                v-model="filtrar"
+                class="chico"
+                :texto="t.sesion.buscar.soloEsas"
+                :titulo="t.sesion.buscar.ayudaSoloEsas"
+                :desactivado="!textoBuscar"
+              />
             </div>
             <div class="ir-hora">
-              <label for="hora-ir">Ir a</label>
-              <input id="hora-ir" v-model="horaIr" type="time" step="1" title="La hora a la que llegó lo que querés ver" @keydown.enter.prevent="irAHora" />
-              <button class="boton boton-sec boton-mini" type="button" :disabled="!horaIr" title="Va a lo primero que llegó a esa hora (Enter)" aria-label="Ir a esa hora" @click="irAHora">
+              <label for="hora-ir">{{ t.sesion.buscar.irA }}</label>
+              <input id="hora-ir" v-model="horaIr" type="time" step="1" :title="t.sesion.buscar.ayudaHora" @keydown.enter.prevent="irAHora" />
+              <button
+                class="boton boton-sec boton-mini"
+                type="button"
+                :disabled="!horaIr"
+                :title="t.sesion.buscar.ayudaIrAEsaHora"
+                :aria-label="t.sesion.buscar.irAEsaHora"
+                @click="irAHora"
+              >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
               </button>
               <span v-if="avisoHora" class="aviso-hora" role="status">{{ avisoHora }}</span>
             </div>
-            <button class="cerrar" type="button" title="Cerrar la búsqueda (Esc)" aria-label="Cerrar la búsqueda" @click="cerrarBusqueda">
+            <button class="cerrar" type="button" :title="t.sesion.buscar.ayudaCerrar" :aria-label="t.sesion.buscar.cerrar" @click="cerrarBusqueda">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
             </button>
           </div>
@@ -1054,11 +1086,11 @@ onBeforeUnmount(() => {
             ref="salida"
             class="salida"
             role="log"
-            aria-label="Lo que pasa por el puerto"
+            :aria-label="t.sesion.consola.salida"
             tabindex="0"
           ></div>
           <p v-if="filtrar && textoBuscar && busqueda.alDia && busqueda.total === 0 && ajustes.vista !== 'grafico'" class="sin-coincidencias">
-            Ninguna línea tiene «{{ textoBuscar }}».
+            {{ t.sesion.buscar.ningunaTiene(textoBuscar) }}
           </p>
 
           <div v-show="!vacio && ajustes.vista === 'grafico'" class="grafico">
@@ -1069,7 +1101,7 @@ onBeforeUnmount(() => {
                 class="serie"
                 type="button"
                 :aria-pressed="s.visible"
-                :title="s.visible ? `Ocultar ${s.nombre}` : `Mostrar ${s.nombre}`"
+                :title="s.visible ? t.sesion.grafico.ocultar(s.nombre) : t.sesion.grafico.mostrar(s.nombre)"
                 @click="alternarSerie(i)"
               >
                 <span
@@ -1078,54 +1110,56 @@ onBeforeUnmount(() => {
                 ></span>
                 {{ s.nombre }}<span class="valor">{{ s.ultimo }}</span>
               </button>
-              <span v-if="series.length" class="nota">Las últimas 400 muestras</span>
+              <span v-if="series.length" class="nota">{{ t.sesion.grafico.ultimas }}</span>
             </div>
             <div class="lienzo">
-              <canvas ref="lienzo" role="img" :aria-label="series.length ? `Gráfico de ${series.map((s) => s.nombre).join(', ')}` : 'Gráfico vacío'"></canvas>
+              <canvas
+                ref="lienzo"
+                role="img"
+                :aria-label="series.length ? t.sesion.grafico.graficoDe(series.map((s) => s.nombre).join(', ')) : t.sesion.grafico.vacio"
+              ></canvas>
               <p v-if="!series.length" class="sin-datos">
-                <span>Todavía no llegaron números. Se grafican las líneas que traen solo valores,<br />como <code>23.5 41</code> o <code>temp:23.5 hum:41</code>.</span>
+                <span>{{ t.sesion.grafico.sinNumeros.antes }}<br />{{ t.sesion.grafico.sinNumeros.como }}<code>23.5 41</code>{{ t.sesion.grafico.sinNumeros.o }}<code>temp:23.5 hum:41</code>{{ t.sesion.grafico.sinNumeros.fin }}</span>
               </p>
             </div>
           </div>
 
           <div v-if="vacio" class="vacio">
+            <!-- Los textos con algo en negrita o con un enlace vienen partidos: lo marcado va entre los pedazos -->
             <div v-if="estado === 'sin-soporte'" class="mensaje">
-              <h2>Este navegador no llega al puerto serie</h2>
-              <p>Abrí esta página en un navegador con Web Serial, como <b>Chrome</b> o <b>Edge</b> en la computadora.</p>
-              <p>Para ver cómo anda, <a href="?simular">probá la demo con placas simuladas</a>.</p>
-              <p class="nota">Safari todavía no permite usar el puerto serie desde una página.</p>
+              <h2>{{ t.sesion.inicio.sinSoporte }}</h2>
+              <p>{{ t.sesion.inicio.otroNavegador.antes }}<b>Chrome</b>{{ t.sesion.inicio.otroNavegador.entre }}<b>Edge</b>{{ t.sesion.inicio.otroNavegador.despues }}</p>
+              <p>{{ t.sesion.inicio.paraVer.antes }}<a href="?simular">{{ t.sesion.inicio.paraVer.enlace }}</a>{{ t.sesion.inicio.paraVer.despues }}</p>
+              <p class="nota">{{ t.sesion.inicio.safari }}</p>
             </div>
             <div v-else class="mensaje">
-              <h2>{{ enDemo ? 'Probalo con una placa simulada' : 'Conectá tu placa' }}</h2>
-              <p v-if="enDemo">
-                Es la demo: hay cinco placas de mentira enchufadas, un ESP32 que controla un horno, un GPS, un esclavo Modbus, un sensor que
-                manda tramas binarias y una placa que reescribe el renglón. Tocá <b>Conectar</b> y se abre la primera libre; con
-                <b>Otro puerto</b> abrís otra.
-              </p>
-              <p v-else>Enchufala por USB, elegí la velocidad y tocá <b>Conectar</b>. El navegador te muestra los puertos y elegís cuál.</p>
+              <h2>{{ enDemo ? t.sesion.demo.titulo : t.sesion.inicio.conectaTuPlaca }}</h2>
+              <!-- «Otro puerto» es el botón de la cabecera (Monitor.vue): se nombra con su mismo texto -->
+              <p v-if="enDemo">{{ t.sesion.demo.explicacion.antes }}<b>{{ t.sesion.puerto.conectar }}</b>{{ t.sesion.demo.explicacion.entre }}<b>{{ t.app.otroPuerto }}</b>{{ t.sesion.demo.explicacion.despues }}</p>
+              <p v-else>{{ t.sesion.inicio.enchufala.antes }}<b>{{ t.sesion.puerto.conectar }}</b>{{ t.sesion.inicio.enchufala.despues }}</p>
               <button class="boton" type="button" :disabled="ocupado" @click="alternarConexion">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7V3M15 7V3M7 7h10v5a5 5 0 0 1-10 0V7ZM12 17v4" /></svg>
-                Conectar
+                {{ t.sesion.puerto.conectar }}
               </button>
               <p v-if="error" class="error">{{ error }}</p>
-              <div v-if="perfiles.length" class="perfiles-rapidos" role="group" aria-label="Usar un perfil">
-                <span class="nota">O antes usá un perfil:</span>
+              <div v-if="perfiles.length" class="perfiles-rapidos" role="group" :aria-label="t.sesion.inicio.usarPerfil">
+                <span class="nota">{{ t.sesion.inicio.antesUnPerfil }}</span>
                 <button
                   v-for="p in perfiles"
                   :key="p.id"
                   class="boton boton-sec boton-mini"
                   type="button"
                   :aria-pressed="p.id === sesion.perfil"
-                  :title="`Pone la velocidad, las tramas y lo demás de ${p.nombre}`"
+                  :title="t.sesion.inicio.ayudaPerfil(p.nombre)"
                   @click="cargarPerfil(p)"
                 >
                   {{ p.nombre }}
                 </button>
               </div>
-              <p v-if="enDemo" class="nota">Lo que cambies en la demo se guarda aparte y no toca tus ajustes. <a :href="rutaSinDemo">Salir de la demo</a></p>
+              <p v-if="enDemo" class="nota">{{ t.sesion.demo.aparte }} <a :href="rutaSinDemo">{{ t.sesion.demo.salir }}</a></p>
               <template v-else>
-                <p class="nota">Anda en Chrome y Edge, y en los demás navegadores con Web Serial. Lo que llega no sale de tu computadora.</p>
-                <p class="nota">¿Sin placa a mano? <a href="?simular">Probá la demo con placas simuladas</a>.</p>
+                <p class="nota">{{ t.sesion.inicio.anda }}</p>
+                <p class="nota">{{ t.sesion.inicio.sinPlaca.antes }}<a href="?simular">{{ t.sesion.inicio.sinPlaca.enlace }}</a>{{ t.sesion.inicio.sinPlaca.despues }}</p>
               </template>
             </div>
           </div>
@@ -1133,98 +1167,111 @@ onBeforeUnmount(() => {
           <div v-show="!vacio" class="pie-consola">
             <span>RX <b>{{ tamano(contadores.rx) }}</b></span>
             <span>TX <b>{{ tamano(contadores.tx) }}</b></span>
-            <span>Errores <b>{{ entero(contadores.errores) }}</b></span>
-            <span><b>{{ entero(contadores.lineas) }}</b> {{ porTramas ? 'tramas' : 'líneas' }}</span>
+            <span>{{ t.sesion.pie.errores }} <b>{{ entero(contadores.errores) }}</b></span>
+            <span><b>{{ entero(contadores.lineas) }}</b> {{ t.sesion.pie.lineas(contadores.lineas, porTramas) }}</span>
             <template v-if="ajustes.tramas.modo === 'modbus'">
-              <span :class="{ mal: cuentaModbus.malas }" title="Tramas recibidas que no cierran: el CRC no da o les faltan bytes">
-                <b>{{ entero(cuentaModbus.malas) }}</b> con CRC mal
+              <span :class="{ mal: cuentaModbus.malas }" :title="t.sesion.pie.ayudaCrcMal">
+                <b>{{ entero(cuentaModbus.malas) }}</b> {{ t.sesion.pie.crcMal }}
               </span>
-              <span title="Respuestas en las que el esclavo dice que no pudo (función o dirección que no tiene, valor no válido…)">
-                <b>{{ entero(cuentaModbus.excepciones) }}</b> {{ cuentaModbus.excepciones === 1 ? 'excepción' : 'excepciones' }}
+              <span :title="t.sesion.pie.ayudaExcepciones">
+                <b>{{ entero(cuentaModbus.excepciones) }}</b> {{ t.sesion.pie.excepciones(cuentaModbus.excepciones) }}
               </span>
             </template>
-            <span v-else-if="ajustes.tramas.modo === 'nmea'" :class="{ mal: gps.mal }" title="Sentencias en las que el checksum (lo que va después del *) no coincide">
-              <b>{{ entero(gps.mal) }}</b> con checksum mal
+            <span v-else-if="ajustes.tramas.modo === 'nmea'" :class="{ mal: gps.mal }" :title="t.sesion.pie.ayudaChecksumMal">
+              <b>{{ entero(gps.mal) }}</b> {{ t.sesion.pie.checksumMal }}
             </span>
-            <span v-if="contadores.descartadas" title="Para no llenar la memoria, se guardan las últimas líneas: las más viejas se descartaron">
-              y {{ entero(contadores.descartadas) }} viejas descartadas
+            <span v-if="contadores.descartadas" :title="t.sesion.pie.ayudaDescartadas">
+              {{ t.sesion.pie.descartadas(contadores.descartadas, entero(contadores.descartadas)) }}
             </span>
             <span v-if="marcadores.total" class="marcadores">
               <span class="pad" aria-hidden="true"></span>
               <span>
-                <b>{{ marcadores.actual ? `${entero(marcadores.actual)} de ${entero(marcadores.total)}` : entero(marcadores.total) }}</b>
-                {{ marcadores.total === 1 ? 'marcador' : 'marcadores' }}
+                <b>{{ marcadores.actual ? t.sesion.deTotal(entero(marcadores.actual), entero(marcadores.total)) : entero(marcadores.total) }}</b>
+                {{ t.sesion.pie.marcadores(marcadores.total) }}
               </span>
-              <button class="mini" type="button" title="Marcador anterior" aria-label="Marcador anterior" @click="irAMarcador(-1)">
+              <button class="mini" type="button" :title="t.sesion.pie.marcadorAnterior" :aria-label="t.sesion.pie.marcadorAnterior" @click="irAMarcador(-1)">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
               </button>
-              <button class="mini" type="button" title="Marcador siguiente" aria-label="Marcador siguiente" @click="irAMarcador(1)">
+              <button class="mini" type="button" :title="t.sesion.pie.marcadorSiguiente" :aria-label="t.sesion.pie.marcadorSiguiente" @click="irAMarcador(1)">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
               </button>
-              <button class="mini" type="button" title="Quitar los marcadores" aria-label="Quitar los marcadores" @click="quitarMarcadores">
+              <button class="mini" type="button" :title="t.sesion.pie.quitarMarcadores" :aria-label="t.sesion.pie.quitarMarcadores" @click="quitarMarcadores">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
               </button>
             </span>
-            <span v-if="grabacion.activa" class="grabando" :title="`Grabando en ${grabacion.nombre}`">
-              <span class="punto" aria-hidden="true"></span>Grabando <b>{{ tamano(grabacion.bytes) }}</b>
+            <span v-if="grabacion.activa" class="grabando" :title="t.sesion.pie.grabandoEn(grabacion.nombre)">
+              <span class="punto" aria-hidden="true"></span>{{ t.sesion.pie.grabando }} <b>{{ tamano(grabacion.bytes) }}</b>
             </span>
             <span class="sigue">
-              <template v-if="siguiendo">Siguiendo lo último</template>
-              <span v-else class="pausada">
-                En pausa · {{ entero(contadores.nuevas) }}
-                {{ porTramas ? (contadores.nuevas === 1 ? 'trama nueva' : 'tramas nuevas') : contadores.nuevas === 1 ? 'línea nueva' : 'líneas nuevas' }}
-              </span>
-              <button v-if="siguiendo" class="boton boton-sec boton-mini" type="button" title="Deja quieta la consola; lo que llega se sigue guardando" @click="pausar">
+              <template v-if="siguiendo">{{ t.sesion.pie.siguiendo }}</template>
+              <span v-else class="pausada">{{ t.sesion.pie.enPausa(contadores.nuevas, entero(contadores.nuevas), porTramas) }}</span>
+              <button v-if="siguiendo" class="boton boton-sec boton-mini" type="button" :title="t.sesion.pie.ayudaPausa" @click="pausar">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5v14M15 5v14" /></svg>
-                Pausa
+                {{ t.sesion.pie.pausa }}
               </button>
-              <button v-else class="boton boton-mini" type="button" title="Vuelve a lo último y lo sigue" @click="seguir">
+              <button v-else class="boton boton-mini" type="button" :title="t.sesion.pie.ayudaSeguir" @click="seguir">
                 <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z" /></svg>
-                Seguir
+                {{ t.sesion.pie.seguir }}
               </button>
             </span>
           </div>
         </section>
 
         <input ref="campoArchivo" type="file" class="solo-lector" tabindex="-1" aria-hidden="true" @change="alElegirArchivo" />
-        <div v-if="verArchivo && (archivoElegido || archivo)" class="barra-archivo" role="group" aria-label="Mandar un archivo">
+        <div v-if="verArchivo && (archivoElegido || archivo)" class="barra-archivo" role="group" :aria-label="t.sesion.consola.mandarArchivo">
           <template v-if="archivoElegido">
             <span class="archivo-nombre" :title="archivoElegido.name">
               <b>{{ archivoElegido.name }}</b> <span class="tam">{{ tamano(archivoElegido.size) }}</span>
             </span>
             <label class="dato">
-              De a
+              {{ t.sesion.archivo.deA }}
               <select v-model="ajustes.archivo.pedazo" :title="PEDAZOS.find((p) => p.valor === ajustes.archivo.pedazo)?.titulo">
                 <option v-for="p in PEDAZOS" :key="p.valor" :value="p.valor" :title="p.titulo">{{ p.texto }}</option>
               </select>
             </label>
-            <label class="dato" title="Lo que se espera entre un pedazo y el siguiente, para placas que tardan en procesar (las que graban en la flash)">
-              Pausa
+            <label class="dato" :title="t.sesion.archivo.ayudaPausa">
+              {{ t.sesion.archivo.pausa }}
               <select v-model.number="ajustes.archivo.pausa">
-                <option v-for="p in PAUSAS" :key="p" :value="p">{{ p ? duracion(p) : 'Sin pausa' }}</option>
+                <option v-for="p in PAUSAS" :key="p" :value="p">{{ p ? duracion(p) : t.sesion.archivo.sinPausa }}</option>
               </select>
             </label>
             <span class="empuje"></span>
-            <button class="boton boton-chico" type="button" :disabled="!libre" :title="libre ? 'Manda el archivo a la placa' : 'Conectá una placa para mandarlo'" @click="mandarArchivo">Mandar</button>
-            <button class="boton boton-sec boton-chico" type="button" @click="cerrarArchivo">Cancelar</button>
+            <button
+              class="boton boton-chico"
+              type="button"
+              :disabled="!libre"
+              :title="libre ? t.sesion.archivo.ayudaMandar : t.sesion.archivo.conectaPlaca"
+              @click="mandarArchivo"
+            >
+              {{ t.sesion.archivo.mandar }}
+            </button>
+            <button class="boton boton-sec boton-chico" type="button" @click="cerrarArchivo">{{ t.sesion.archivo.cancelar }}</button>
           </template>
           <template v-else-if="archivo">
-            <progress :value="archivo.enviados" :max="archivo.total" :aria-label="`Cuánto salió de ${archivo.nombre}`"></progress>
+            <progress :value="archivo.enviados" :max="archivo.total" :aria-label="t.sesion.archivo.cuantoSalio(archivo.nombre)"></progress>
             <span class="archivo-estado" role="status">
               <template v-if="archivo.fase === 'mandando'">
-                <b>{{ porcentaje }} %</b> de «{{ archivo.nombre }}» · {{ tamano(archivo.enviados) }} de {{ tamano(archivo.total) }}
-                <template v-if="frenadoPorPlaca"> · <span class="aviso">{{ ajustes.opciones.flujo === 'hardware' ? 'la placa no deja mandar (CTS apagado)' : 'no sale nada' }}</span></template>
-                <template v-else-if="faltaArchivo"> · {{ tamano(Math.round(archivo.velocidad)) }}/s · falta {{ faltaArchivo }}</template>
+                <b>{{ t.sesion.archivo.porcentaje(entero(porcentaje)) }}</b> {{ t.sesion.archivo.saliendo(archivo.nombre, tamano(archivo.enviados), tamano(archivo.total)) }}
+                <template v-if="frenadoPorPlaca"> · <span class="aviso">{{ ajustes.opciones.flujo === 'hardware' ? t.sesion.archivo.frenadoCts : t.sesion.archivo.noSale }}</span></template>
+                <template v-else-if="faltaArchivo"> · {{ t.sesion.archivo.ritmo(tamano(Math.round(archivo.velocidad)), faltaArchivo) }}</template>
               </template>
               <template v-else-if="archivo.fase === 'listo'">
-                Listo: «{{ archivo.nombre }}», {{ tamano(archivo.total) }} en {{ duracion(archivo.duracion) }} · CRC-32 <span class="mono">{{ archivo.crc }}</span>
+                {{ t.sesion.archivo.listo(archivo.nombre, tamano(archivo.total), duracion(archivo.duracion)) }} <span class="mono">{{ archivo.crc }}</span>
               </template>
               <template v-else>
-                <span class="mal">{{ archivo.fase === 'cancelado' ? 'Se cortó' : 'No se pudo terminar' }}</span> «{{ archivo.nombre }}»: salieron {{ tamano(archivo.enviados) }} de {{ tamano(archivo.total) }}
+                <span class="mal">{{ archivo.fase === 'cancelado' ? t.sesion.archivo.cortado : t.sesion.archivo.noTermino }}</span> {{ t.sesion.archivo.salieron(archivo.nombre, tamano(archivo.enviados), tamano(archivo.total)) }}
               </template>
             </span>
-            <button v-if="archivo.fase === 'mandando'" class="boton boton-sec boton-chico" type="button" title="Corta el envío; lo que ya salió, salió" @click="cancelarArchivo">Cancelar</button>
-            <button v-else class="mini" type="button" title="Cerrar" aria-label="Cerrar" @click="cerrarArchivo">
+            <button
+              v-if="archivo.fase === 'mandando'"
+              class="boton boton-sec boton-chico"
+              type="button"
+              :title="t.sesion.archivo.ayudaCancelar"
+              @click="cancelarArchivo"
+            >
+              {{ t.sesion.archivo.cancelar }}
+            </button>
+            <button v-else class="mini" type="button" :title="t.sesion.archivo.cerrar" :aria-label="t.sesion.archivo.cerrar" @click="cerrarArchivo">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
             </button>
           </template>
@@ -1237,7 +1284,7 @@ onBeforeUnmount(() => {
           v-model:eco="ajustes.eco"
           v-model:pedido="ajustes.modbus"
           :conectado="libre"
-          :ocupado="mandandoArchivo ? 'Está saliendo un archivo' : ''"
+          :ocupado="mandandoArchivo ? t.sesion.archivo.saliendoArchivo : ''"
           :hay-modbus="ajustes.tramas.modo === 'modbus'"
           @enviar="enviarBytes"
           @archivo="pedirArchivo"
@@ -1247,24 +1294,26 @@ onBeforeUnmount(() => {
       <div class="lateral">
         <section class="huella senales" data-ref="J2" :aria-labelledby="`${uid}-senales`">
           <div class="panel-cabeza">
-            <h2 :id="`${uid}-senales`">Señales</h2>
-            <span class="entradas" role="group" aria-label="Señales que llegan de la placa">
-              <span v-for="e in ENTRADAS" :key="e.clave" :title="`${e.titulo}: ${entradas?.[e.clave] ? 'prendida' : 'apagada'}`">
+            <h2 :id="`${uid}-senales`">{{ t.sesion.senales.titulo }}</h2>
+            <span class="entradas" role="group" :aria-label="t.sesion.senales.entradas">
+              <span v-for="e in ENTRADAS" :key="e.clave" :title="t.sesion.senales.entrada(e.titulo, !!entradas?.[e.clave])">
                 {{ e.texto }} <span class="led" :class="{ on: entradas?.[e.clave] }"></span>
               </span>
             </span>
           </div>
           <div class="fila">
-            <Interruptor v-model="ajustes.senales.dtr" texto="DTR" titulo="Data Terminal Ready. Se aplica al conectar, y en el momento si ya estás conectado." />
+            <Interruptor v-model="ajustes.senales.dtr" texto="DTR" :titulo="t.sesion.senales.ayudaDtr" />
             <Interruptor
               v-model="ajustes.senales.rts"
               texto="RTS"
               :desactivado="ajustes.opciones.flujo === 'hardware'"
-              :titulo="ajustes.opciones.flujo === 'hardware' ? 'Con control de flujo por hardware, RTS lo maneja el adaptador' : 'Request To Send. Se aplica al conectar, y en el momento si ya estás conectado.'"
+              :titulo="ajustes.opciones.flujo === 'hardware' ? t.sesion.senales.rtsDelAdaptador : t.sesion.senales.ayudaRts"
             />
             <span class="dividido">
-              <button class="boton boton-sec" type="button" :disabled="!conectado" :title="RESETS[ajustes.reset].detalle" @click="resetear">Reset</button>
-              <select v-model="ajustes.reset" aria-label="Cómo se resetea la placa" :title="RESETS[ajustes.reset].detalle">
+              <button class="boton boton-sec" type="button" :disabled="!conectado" :title="RESETS[ajustes.reset].detalle" @click="resetear">
+                {{ t.sesion.senales.botonReset }}
+              </button>
+              <select v-model="ajustes.reset" :aria-label="t.sesion.senales.comoResetea" :title="RESETS[ajustes.reset].detalle">
                 <option value="arduino">Arduino</option>
                 <option value="esp32">ESP32</option>
               </select>
@@ -1275,20 +1324,20 @@ onBeforeUnmount(() => {
                 type="button"
                 :disabled="!conectado || enBreak"
                 :aria-pressed="enBreak"
-                :title="`Deja la línea en cero (break) ${ajustes.duracionBreak} ms, más o menos. Lo usan algunos bootloaders y la consola de Linux.`"
+                :title="t.sesion.senales.ayudaBreak(String(ajustes.duracionBreak))"
                 @click="mandarBreak"
               >
-                Break
+                {{ t.sesion.senales.botonBreak }}
               </button>
-              <select v-model.number="ajustes.duracionBreak" aria-label="Cuánto dura el break" title="Cuánto dura el break">
+              <select v-model.number="ajustes.duracionBreak" :aria-label="t.sesion.senales.duracionBreak" :title="t.sesion.senales.duracionBreak">
                 <option v-for="d in DURACIONES_BREAK" :key="d" :value="d">{{ d < 1000 ? `${d} ms` : `${d / 1000} s` }}</option>
               </select>
             </span>
           </div>
         </section>
 
-        <section class="huella comandos" data-ref="S1" aria-label="Comandos, reglas y perfiles">
-          <div class="panel-cabeza pestanas" role="tablist" aria-label="Qué mostrar">
+        <section class="huella comandos" data-ref="S1" :aria-label="t.sesion.paneles.region">
+          <div class="panel-cabeza pestanas" role="tablist" :aria-label="t.sesion.paneles.queMostrar">
             <button
               v-for="p in PESTANAS"
               :key="p.valor"
@@ -1298,7 +1347,7 @@ onBeforeUnmount(() => {
               @click="pestana = p.valor"
             >
               {{ p.texto }}
-              <span v-if="p.valor === 'comandos' && hayEnCurso" class="led on" title="Se está mandando algo solo"></span>
+              <span v-if="p.valor === 'comandos' && hayEnCurso" class="led on" :title="t.sesion.paneles.mandandoSolo"></span>
             </button>
           </div>
           <ListaComandos

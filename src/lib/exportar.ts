@@ -3,6 +3,7 @@
 // línea larga vuelven a unirse. Con el CR que vuelve al principio, cada renglón va como quedó escrito.
 // Con varios puertos, también todo junto en un .txt, ordenado por hora y con el puerto en cada renglón.
 
+import { formatoNumero, t } from '../idiomas/index.ts';
 import { horaDelta, horaReloj } from './formato.ts';
 import { AVISO, CONTINUA, CORTADA, RX, TX, type Registro } from './registro.ts';
 import { leerValores } from './series.ts';
@@ -83,17 +84,22 @@ export function textoJuntos(fuentes: FuenteExportar[]): string {
   return partes.join('');
 }
 
-const decimal = new Intl.NumberFormat('es-AR', { useGrouping: false, maximumFractionDigits: 6 });
-const segundos = new Intl.NumberFormat('es-AR', { useGrouping: false, minimumFractionDigits: 3, maximumFractionDigits: 3 });
+// Los números siguen al idioma: coma decimal en castellano, punto en inglés
+const decimal = formatoNumero({ useGrouping: false, maximumFractionDigits: 6 });
+const segundos = formatoNumero({ useGrouping: false, minimumFractionDigits: 3, maximumFractionDigits: 3 });
 
 /**
  * Todos los números que llegaron, una fila por línea con valores. Separado con punto y coma y con coma
  * decimal, que es como lo abre Excel en castellano. null si no hay ningún número.
+ * En inglés va con coma y punto decimal: el separador sale del diccionario.
  */
 export function csvDeSeries(reg: Registro): string | null {
+  const separador = t.exportar.separador;
+  /** Una celda que tiene el separador, comillas o un salto de línea va entre comillas. */
+  const celda = (texto: string) => (texto.includes(separador) || /["\r\n]/.test(texto) ? `"${texto.replace(/"/g, '""')}"` : texto);
   const nombres: string[] = [];
   const columna = new Map<string, number>();
-  const filas: string[] = [];
+  const filas: string[][] = [];
   let inicio = NaN;
   for (let k = 0; k < reg.n; k++) {
     if (reg.tipoDe(k) !== RX || reg.tipo[k] & (CORTADA | CONTINUA)) continue;
@@ -108,15 +114,15 @@ export function csvDeSeries(reg: Registro): string | null {
         columna.set(nombre, i);
         nombres.push(nombre);
       }
-      celdas[i] = Number.isFinite(valor) ? decimal.format(valor) : '';
+      celdas[i] = Number.isFinite(valor) ? decimal(valor) : '';
     }
-    filas.push([horaReloj(reg.t[k]), segundos.format((reg.t[k] - inicio) / 1000), ...celdas.map((c) => c ?? '')].join(';'));
+    filas.push([horaReloj(reg.t[k]), segundos((reg.t[k] - inicio) / 1000), ...Array.from(celdas, (c) => c ?? '')]);
   }
   if (!filas.length) return null;
-  const titulo = ['hora', 'segundos', ...nombres.map((n) => (/[;"\n]/.test(n) ? `"${n.replace(/"/g, '""')}"` : n))].join(';');
   // Las filas con menos columnas se completan para que todas tengan las mismas
   const ancho = nombres.length + 2;
-  return [titulo, ...filas.map((f) => f + ';'.repeat(Math.max(0, ancho - 1 - (f.match(/;/g)?.length ?? 0))))].join('\r\n') + '\r\n';
+  const linea = (fila: string[]) => fila.map(celda).join(separador) + separador.repeat(Math.max(0, ancho - fila.length));
+  return [linea([t.exportar.hora, t.exportar.segundos, ...nombres]), ...filas.map(linea)].join('\r\n') + '\r\n';
 }
 
 /** Hace que el navegador baje el archivo. */

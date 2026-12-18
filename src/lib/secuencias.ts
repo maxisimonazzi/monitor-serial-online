@@ -7,6 +7,7 @@
 // No sabe nada del puerto ni de la página: recibe con qué mandar y un reloj. Así se prueba con un
 // reloj de mentira.
 
+import { t } from '../idiomas/index.ts';
 import type { Suma } from './crc.ts';
 import { prepararEnvio, type Fin, type Formato } from './envio.ts';
 import { duracion, entero } from './formato.ts';
@@ -48,34 +49,37 @@ const enRango = (n: unknown, min: number, max: number): n is number => typeof n 
 
 /** Qué tiene mal un paso, o '' si está bien. */
 export function problemaDePaso(p: Paso): string {
+  const problemas = t.secuencias.problemas;
   switch (p.tipo) {
     case 'enviar':
-      if (p.formato === 'hex') return p.texto.trim() ? (prepararEnvio(p.texto, p.fin, 'hex').error ?? '') : 'Faltan los bytes';
-      return p.texto === '' && p.fin === 'nada' ? 'Falta qué mandar' : '';
+      if (p.formato === 'hex') return p.texto.trim() ? (prepararEnvio(p.texto, p.fin, 'hex').error ?? '') : problemas.faltanBytes;
+      return p.texto === '' && p.fin === 'nada' ? problemas.faltaQueMandar : '';
     case 'esperar':
-      return enRango(p.ms, 1, LIMITES_ENVIO.ms) ? '' : `El tiempo va de 1 a ${entero(LIMITES_ENVIO.ms)} ms`;
+      return enRango(p.ms, 1, LIMITES_ENVIO.ms) ? '' : problemas.tiempo(entero(LIMITES_ENVIO.ms));
     case 'llega':
-      if (!p.patron) return 'Falta qué tiene que llegar';
-      return compilarPatron(p.patron).error ?? (enRango(p.limite, 0, LIMITES_ENVIO.ms) ? '' : `El límite va de 0 (sin límite) a ${entero(LIMITES_ENVIO.ms)} ms`);
+      if (!p.patron) return problemas.faltaQueLlega;
+      return compilarPatron(p.patron).error ?? (enRango(p.limite, 0, LIMITES_ENVIO.ms) ? '' : problemas.limite(entero(LIMITES_ENVIO.ms)));
   }
 }
 
 /** Qué tiene mal una secuencia, o '' si se puede correr. */
 export function problemaDeSecuencia(s: Pick<Secuencia, 'pasos' | 'vueltas'>): string {
-  if (!s.pasos.length) return 'Agregá al menos un paso';
-  if (s.pasos.length > LIMITES_ENVIO.pasos) return `Puede tener hasta ${LIMITES_ENVIO.pasos} pasos`;
+  const problemas = t.secuencias.problemas;
+  if (!s.pasos.length) return problemas.sinPasos;
+  if (s.pasos.length > LIMITES_ENVIO.pasos) return problemas.muchosPasos(LIMITES_ENVIO.pasos);
   for (let i = 0; i < s.pasos.length; i++) {
     const problema = problemaDePaso(s.pasos[i]);
-    if (problema) return `Paso ${i + 1}: ${problema.charAt(0).toLowerCase()}${problema.slice(1)}`;
+    if (problema) return problemas.enPaso(i + 1, problema);
   }
-  return enRango(s.vueltas, 0, LIMITES_ENVIO.vueltas) ? '' : `Las vueltas van de 1 a ${entero(LIMITES_ENVIO.vueltas)}`;
+  return enRango(s.vueltas, 0, LIMITES_ENVIO.vueltas) ? '' : problemas.vueltas(entero(LIMITES_ENVIO.vueltas));
 }
 
 /** Para la lista: "4 pasos · 3 vueltas". */
 export function resumenSecuencia(s: Secuencia): string {
-  const partes = [s.pasos.length === 1 ? '1 paso' : `${s.pasos.length} pasos`];
-  if (s.vueltas === 0) partes.push('sin fin');
-  else if (s.vueltas > 1) partes.push(`${entero(s.vueltas)} vueltas`);
+  const resumen = t.secuencias.resumen;
+  const partes = [resumen.pasos(s.pasos.length)];
+  if (s.vueltas === 0) partes.push(resumen.sinFin);
+  else if (s.vueltas > 1) partes.push(resumen.vueltas(entero(s.vueltas)));
   return partes.join(' · ');
 }
 
@@ -204,7 +208,7 @@ export class Corrida implements Tarea {
   }
 
   get inicio(): string {
-    return `Empieza «${this.nombre}»`;
+    return t.secuencias.corrida.empieza(this.nombre);
   }
 
   empezar(): void {
@@ -228,22 +232,23 @@ export class Corrida implements Tarea {
   }
 
   get detalle(): string {
-    const partes = [`paso ${Math.min(this.paso + 1, this.pasos.length)} de ${this.pasos.length}`];
-    if (this.vueltas !== 1) partes.push(this.vueltas ? `vuelta ${entero(this.vuelta)} de ${entero(this.vueltas)}` : `vuelta ${entero(this.vuelta)}`);
+    const corrida = t.secuencias.corrida;
+    const partes = [corrida.paso(Math.min(this.paso + 1, this.pasos.length), this.pasos.length)];
+    if (this.vueltas !== 1) partes.push(corrida.vuelta(entero(this.vuelta), this.vueltas ? entero(this.vueltas) : ''));
     const p = this.pasos[this.paso];
-    if (p?.tipo === 'llega' && this.prueba) partes.push(`esperando «${p.patron}»`);
-    else if (p?.tipo === 'esperar') partes.push(`esperando ${duracion(p.ms)}`);
+    if (p?.tipo === 'llega' && this.prueba) partes.push(corrida.esperandoQueLlegue(p.patron));
+    else if (p?.tipo === 'esperar') partes.push(corrida.esperando(duracion(p.ms)));
     return partes.join(' · ');
   }
 
   textoFinal(final: Final): string {
+    const corrida = t.secuencias.corrida;
     if (final.como === 'termino') {
-      const vueltas = this.vueltas > 1 ? `${entero(this.vueltas)} vueltas en ` : '';
-      return `Terminó «${this.nombre}» (${vueltas}${duracion(this.entorno.reloj.ahora() - this.empezo)})`;
+      return corrida.termino(this.nombre, duracion(this.entorno.reloj.ahora() - this.empezo), this.vueltas > 1 ? entero(this.vueltas) : '');
     }
-    const donde = `en el paso ${Math.min(this.paso + 1, this.pasos.length)}${this.vueltas !== 1 ? ` de la vuelta ${entero(this.vuelta)}` : ''}`;
-    if (final.como === 'parada') return `Se paró «${this.nombre}» ${donde}${final.motivo ? `: ${final.motivo}` : ''}`;
-    return `«${this.nombre}» se frenó ${donde}: ${final.motivo}`;
+    const donde = corrida.donde(Math.min(this.paso + 1, this.pasos.length), this.vueltas !== 1 ? entero(this.vuelta) : '');
+    if (final.como === 'parada') return corrida.parada(this.nombre, donde, final.motivo ?? '');
+    return corrida.frenada(this.nombre, donde, final.motivo);
   }
 
   /** Hace los pasos que siguen, hasta uno que tenga que esperar. */
@@ -267,7 +272,7 @@ export class Corrida implements Tarea {
       if (p.tipo === 'enviar') {
         const envio = prepararEnvio(p.texto, p.fin, p.formato, p.suma);
         if (!envio.bytes) {
-          this.terminar({ como: 'fallo', motivo: `está mal escrito (${envio.error})` });
+          this.terminar({ como: 'fallo', motivo: t.secuencias.corrida.malEscrito(envio.error) });
           return;
         }
         // Lo que se espera después cuenta desde acá: la respuesta puede llegar antes de que termine de salir
@@ -276,7 +281,7 @@ export class Corrida implements Tarea {
           const salio = await this.entorno.enviar(envio.bytes);
           if (this.final) return;
           if (!salio) {
-            this.terminar({ como: 'fallo', motivo: 'no se pudo enviar' });
+            this.terminar({ como: 'fallo', motivo: t.secuencias.noSePudoEnviar });
             return;
           }
         }
@@ -298,7 +303,7 @@ export class Corrida implements Tarea {
         if (p.limite > 0) {
           this.cancelar = reloj.despues(p.limite, () => {
             this.cancelar = null;
-            this.terminar({ como: 'fallo', motivo: `no llegó «${p.patron}» en ${duracion(p.limite)}` });
+            this.terminar({ como: 'fallo', motivo: t.secuencias.corrida.noLlego(p.patron, duracion(p.limite)) });
           });
         }
         return;
@@ -365,7 +370,7 @@ export class Repeticion implements Tarea {
   }
 
   get inicio(): string {
-    return `Se manda «${this.nombre}» cada ${duracion(this.cada)}`;
+    return t.secuencias.repeticion.empieza(this.nombre, duracion(this.cada));
   }
 
   empezar(): void {
@@ -382,16 +387,17 @@ export class Repeticion implements Tarea {
   }
 
   get detalle(): string {
-    const partes = [`cada ${duracion(this.cada)}`, `${entero(this.enviados)} ${this.enviados === 1 ? 'vez' : 'veces'}`];
-    if (this.salteados) partes.push(`${entero(this.salteados)} no salieron`);
+    const repeticion = t.secuencias.repeticion;
+    const partes = [repeticion.cada(duracion(this.cada)), repeticion.veces(this.enviados, entero(this.enviados))];
+    if (this.salteados) partes.push(repeticion.noSalieron(entero(this.salteados)));
     return partes.join(' · ');
   }
 
   textoFinal(final: Final): string {
-    const cuenta = `${entero(this.enviados)} ${this.enviados === 1 ? 'vez' : 'veces'}`;
-    const salteados = this.salteados ? `; ${entero(this.salteados)} no salieron porque el puerto no daba abasto` : '';
-    if (final.como === 'fallo') return `«${this.nombre}» se frenó después de ${cuenta}: ${final.motivo}`;
-    return `Se paró «${this.nombre}» después de ${cuenta}${salteados}${final.como === 'parada' && final.motivo ? ` (${final.motivo})` : ''}`;
+    const repeticion = t.secuencias.repeticion;
+    if (final.como === 'fallo') return repeticion.frenada(this.nombre, this.enviados, entero(this.enviados), final.motivo);
+    const salteados = this.salteados ? entero(this.salteados) : '';
+    return repeticion.parada(this.nombre, this.enviados, entero(this.enviados), salteados, final.como === 'parada' && final.motivo ? final.motivo : '');
   }
 
   private tic = (): void => {
@@ -403,13 +409,13 @@ export class Repeticion implements Tarea {
       this.enviados++;
       void this.entorno.enviar(this.bytes).then((salio) => {
         this.enVuelo = false;
-        if (!salio) this.terminar({ como: 'fallo', motivo: 'no se pudo enviar' });
+        if (!salio) this.terminar({ como: 'fallo', motivo: t.secuencias.noSePudoEnviar });
       });
     }
-    const t = this.entorno.reloj.ahora();
+    const ahora = this.entorno.reloj.ahora();
     this.planeado += this.cada;
-    if (this.planeado < t) this.planeado = t;
-    this.cancelar = this.entorno.reloj.despues(this.planeado - t, this.tic);
+    if (this.planeado < ahora) this.planeado = ahora;
+    this.cancelar = this.entorno.reloj.despues(this.planeado - ahora, this.tic);
   };
 
   private terminar(final: Final): void {

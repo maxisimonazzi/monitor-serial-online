@@ -1,0 +1,70 @@
+---
+// Una página por idioma: la del principal en la raíz y cada una de las demás en su carpeta (/en/).
+import '../styles/global.css';
+import Monitor from '../islas/Monitor.vue';
+import {
+  CLAVE_IDIOMA,
+  IDIOMA_DESCONOCIDO,
+  IDIOMA_PRINCIPAL,
+  IDIOMAS,
+  LISTA_IDIOMAS,
+  carpetaDe,
+  ponerIdioma,
+  type Idioma,
+} from '../idiomas/index.ts';
+
+export function getStaticPaths() {
+  return LISTA_IDIOMAS.map((idioma) => ({ params: { idioma: carpetaDe(idioma).replace(/\/$/, '') || undefined }, props: { idioma } }));
+}
+
+const { idioma } = Astro.props as { idioma: Idioma };
+ponerIdioma(idioma);
+const { idioma: datos, pagina } = IDIOMAS[idioma];
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+// Para el script que lleva a la página del idioma elegido (sin módulos: corre antes de mostrar nada)
+const carpetas = Object.fromEntries(LISTA_IDIOMAS.map((i) => [i, carpetaDe(i)]));
+const actual = idioma;
+const principal = IDIOMA_PRINCIPAL;
+const desconocido = IDIOMA_DESCONOCIDO;
+const clave = CLAVE_IDIOMA;
+---
+
+<!doctype html>
+<html lang={datos.codigo}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script is:inline define:vars={{ base, carpetas, actual, principal, desconocido, clave }}>
+      // Si se eligió otro idioma con el enlace de la cabecera, se va a su página. Si no se eligió nunca, la
+      // principal mira el idioma del navegador (los buscadores se quedan, para que vean cada página).
+      try {
+        let elegido = localStorage.getItem(clave);
+        if (!Object.hasOwn(carpetas, elegido) && actual === principal && !/bot|crawl|spider|slurp/i.test(navigator.userAgent)) {
+          const pedidos = navigator.languages?.length ? navigator.languages : [navigator.language];
+          elegido = pedidos.map((l) => String(l).toLowerCase().split('-')[0]).find((l) => Object.hasOwn(carpetas, l)) ?? desconocido;
+        }
+        if (Object.hasOwn(carpetas, elegido) && elegido !== actual) location.replace(base + carpetas[elegido] + location.search + location.hash);
+      } catch {
+        // Sin almacenamiento se queda en esta página
+      }
+    </script>
+    <title>{pagina.titulo}</title>
+    <meta name="description" content={pagina.descripcion} />
+    <meta name="theme-color" content="#0d0f0e" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href={`${base}favicon.svg`} type="image/svg+xml" />
+    <link rel="manifest" href={`${base}${carpetaDe(idioma)}manifest.webmanifest`} />
+    {LISTA_IDIOMAS.filter((i) => i !== idioma).map((i) => <link rel="alternate" hreflang={IDIOMAS[i].idioma.codigo} href={`${base}${carpetaDe(i)}`} />)}
+  </head>
+  <body>
+    <!-- La cabecera va dentro de la isla: con varios puertos lleva sus pestañas -->
+    <Monitor idioma={idioma} client:load />
+    <script>
+      // Para andar sin internet y poder instalarlo como app. Solo en lo compilado: en desarrollo molestaría.
+      if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+        const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+        addEventListener('load', () => void navigator.serviceWorker.register(`${base}sw.js`, { scope: base }).catch(() => {}));
+      }
+    </script>
+  </body>
+</html>

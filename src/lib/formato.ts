@@ -1,10 +1,13 @@
-// Cómo se escriben horas, tamaños y bytes en pantalla.
+// Cómo se escriben horas, tamaños y bytes en pantalla. Los números siguen al idioma (1.234,5 o 1,234.5).
+
+import { formatoNumero } from '../idiomas/index.ts';
 
 const dos = (n: number) => String(n).padStart(2, '0');
 const tres = (n: number) => String(n).padStart(3, '0');
 
-const enteros = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
-const unDecimal = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const enteros = formatoNumero({ maximumFractionDigits: 0 });
+const unDecimal = formatoNumero({ minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const milesimas = formatoNumero({ minimumFractionDigits: 3, maximumFractionDigits: 3, useGrouping: false });
 
 /** Hora local con milésimas: 14:03:21.005 */
 export function horaReloj(t: number): string {
@@ -40,22 +43,21 @@ export function momentoDeHora(msDelDia: number, desde: number, hasta: number): n
   return momento;
 }
 
-/** Tiempo desde la línea anterior, en segundos con milésimas: +0,501 */
+/** Tiempo desde la línea anterior, en segundos con milésimas: +0,501 (+0.501 en inglés) */
 export function horaDelta(ms: number): string {
-  const total = Math.max(0, Math.round(ms));
-  return `+${Math.floor(total / 1000)},${tres(total % 1000)}`;
+  return `+${milesimas(Math.max(0, Math.round(ms)) / 1000)}`;
 }
 
 export function entero(n: number): string {
-  return enteros.format(n);
+  return enteros(n);
 }
 
-const hastaUnDecimal = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 });
+const hastaUnDecimal = formatoNumero({ maximumFractionDigits: 1 });
 
 /** Un tiempo para leer de un vistazo: 500 ms, 1,5 s, 2 min 30 s */
 export function duracion(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)} ms`;
-  if (ms < 59_950) return `${hastaUnDecimal.format(ms / 1000)} s`;
+  if (ms < 59_950) return `${hastaUnDecimal(ms / 1000)} s`;
   const segundos = Math.round(ms / 1000);
   const min = Math.floor(segundos / 60);
   const resto = segundos % 60;
@@ -65,9 +67,9 @@ export function duracion(ms: number): string {
 /** 36 B, 48,2 kB, 1,3 MB (múltiplos de 1000, como los muestra el sistema) */
 export function tamano(bytes: number): string {
   if (bytes < 1000) return `${bytes} B`;
-  if (bytes < 1e6) return `${unDecimal.format(bytes / 1e3)} kB`;
-  if (bytes < 1e9) return `${unDecimal.format(bytes / 1e6)} MB`;
-  return `${unDecimal.format(bytes / 1e9)} GB`;
+  if (bytes < 1e6) return `${unDecimal(bytes / 1e3)} kB`;
+  if (bytes < 1e9) return `${unDecimal(bytes / 1e6)} MB`;
+  return `${unDecimal(bytes / 1e9)} GB`;
 }
 
 const HEX = Array.from({ length: 256 }, (_, b) => b.toString(16).toUpperCase().padStart(2, '0'));

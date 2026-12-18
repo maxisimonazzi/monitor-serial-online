@@ -2,8 +2,10 @@
 // Reglas: "si llega esto, hacé aquello". Pintan la línea, pausan la consola o le contestan a la placa
 // (como las "receive sequences" de Docklight). Una regla de un perfil vale solo en las pestañas que lo usan.
 import { computed, nextTick, reactive, ref } from 'vue';
+import { t } from '../idiomas/index.ts';
 import { nuevoId, type Perfil } from '../lib/ajustes.ts';
 import { FINES, FORMATOS, prepararEnvio, type Fin, type Formato } from '../lib/envio.ts';
+import { entero } from '../lib/formato.ts';
 import { COLORES_REGLA, compilarPatron, resumenRegla, type ColorRegla, type Regla } from '../lib/reglas.ts';
 import Interruptor from './Interruptor.vue';
 import Segmentos from './Segmentos.vue';
@@ -70,38 +72,38 @@ function alternar(r: Regla): void {
 </script>
 
 <template>
-  <ul ref="lista" class="lista" role="tabpanel" aria-label="Reglas">
+  <ul ref="lista" class="lista" role="tabpanel" :aria-label="t.listaReglas.reglas">
     <li v-for="r in visibles" :key="r.id" :class="editando === r.id ? '' : 'regla'">
       <template v-if="editando !== r.id">
         <button
           class="activa"
           type="button"
           :aria-pressed="r.activa"
-          :aria-label="`${r.activa ? 'Apagar' : 'Prender'} la regla ${r.patron}`"
-          :title="r.activa ? 'Prendida: tocá para apagarla' : 'Apagada: tocá para prenderla'"
+          :aria-label="r.activa ? t.listaReglas.apagarRegla(r.patron) : t.listaReglas.prenderRegla(r.patron)"
+          :title="r.activa ? t.listaReglas.ayudaPrendida : t.listaReglas.ayudaApagada"
           @click="alternar(r)"
         >
           <span class="tecla" aria-hidden="true"></span>
         </button>
-        <button class="abrir" type="button" :title="`Editar la regla ${r.patron}`" @click="abrirEditor(r.id, r)">
+        <button class="abrir" type="button" :title="t.listaReglas.editarRegla(r.patron)" @click="abrirEditor(r.id, r)">
           <span class="patron">
             <span v-if="r.color" class="muestra-color" :style="{ background: `var(--a${COLORES_REGLA[r.color].numero})` }" aria-hidden="true"></span>
             <span class="texto">{{ r.patron }}</span>
           </span>
           <span class="resumen" :class="{ error: rota(r) }">
-            {{ rota(r) ? 'la expresión no es válida' : resumenRegla(r) }}<template v-if="r.perfil"> · con {{ nombrePerfil(r.perfil) }}</template>
+            {{ rota(r) ? t.listaReglas.expresionInvalida : resumenRegla(r) }}<template v-if="r.perfil"> · {{ t.listaReglas.conPerfil(nombrePerfil(r.perfil)) }}</template>
           </span>
         </button>
       </template>
       <form v-else class="editor" @submit.prevent="guardar" @keydown.esc="editando = null">
-        <label class="control">Cuando llega
-          <input v-model="borrador.patron" class="mono" maxlength="500" autocomplete="off" spellcheck="false" placeholder="error, o /^E \(\d+\)/" :aria-invalid="!!problemaPatron" />
+        <label class="control">{{ t.listaReglas.cuandoLlega }}
+          <input v-model="borrador.patron" class="mono" maxlength="500" autocomplete="off" spellcheck="false" :placeholder="t.listaReglas.ejemploPatron" :aria-invalid="!!problemaPatron" />
         </label>
         <p v-if="problemaPatron" class="problema" role="alert">{{ problemaPatron }}</p>
-        <p v-else class="ayuda">Texto, sin importar mayúsculas. Entre barras, una expresión regular.</p>
-        <div class="control">Pintar la línea
+        <p v-else class="ayuda">{{ t.listaReglas.ayudaPatron }}</p>
+        <div class="control">{{ t.listaReglas.pintar }}
           <div class="colores">
-            <button type="button" class="color ninguno" :aria-pressed="borrador.color === ''" title="Sin color" aria-label="Sin color" @click="borrador.color = ''"></button>
+            <button type="button" class="color ninguno" :aria-pressed="borrador.color === ''" :title="t.listaReglas.sinColor" :aria-label="t.listaReglas.sinColor" @click="borrador.color = ''"></button>
             <button
               v-for="[clave, c] in COLORES"
               :key="clave"
@@ -115,41 +117,41 @@ function alternar(r: Regla): void {
             ></button>
           </div>
         </div>
-        <div class="control">Además
-          <Interruptor v-model="borrador.pausar" texto="Pausar la consola" titulo="Deja quieta la consola cuando llega, para leer tranquilo lo que vino" />
+        <div class="control">{{ t.listaReglas.ademas }}
+          <Interruptor v-model="borrador.pausar" :texto="t.listaReglas.pausar" :titulo="t.listaReglas.ayudaPausar" />
         </div>
-        <label v-if="perfiles.length" class="control">Vale
-          <select v-model="borrador.perfil" title="Con un perfil, vale solo en las pestañas que lo usan">
-            <option value="">Siempre</option>
-            <option v-for="p in perfiles" :key="p.id" :value="p.id">Con el perfil {{ p.nombre }}</option>
+        <label v-if="perfiles.length" class="control">{{ t.listaReglas.vale }}
+          <select v-model="borrador.perfil" :title="t.listaReglas.ayudaVale">
+            <option value="">{{ t.listaReglas.siempre }}</option>
+            <option v-for="p in perfiles" :key="p.id" :value="p.id">{{ t.listaReglas.conElPerfil(p.nombre) }}</option>
           </select>
         </label>
-        <label class="control">Contestar (vacío: no contesta)
+        <label class="control">{{ t.listaReglas.contestar }}
           <input v-model="borrador.responder" class="mono" maxlength="4096" autocomplete="off" spellcheck="false" :aria-invalid="!!problemaRespuesta" />
         </label>
         <p v-if="problemaRespuesta" class="problema" role="alert">{{ problemaRespuesta }}</p>
         <template v-if="borrador.responder">
-          <div class="control">Formato<Segmentos v-model="borrador.formato" :opciones="OPCIONES_FORMATO" etiqueta="Formato de la respuesta" chicos /></div>
-          <div class="control">Fin de línea<Segmentos v-model="borrador.fin" :opciones="OPCIONES_FIN" etiqueta="Fin de línea de la respuesta" chicos :desactivado="borrador.formato === 'hex'" /></div>
+          <div class="control">{{ t.listaReglas.formato }}<Segmentos v-model="borrador.formato" :opciones="OPCIONES_FORMATO" :etiqueta="t.listaReglas.formatoRespuesta" chicos /></div>
+          <div class="control">{{ t.listaReglas.finDeLinea }}<Segmentos v-model="borrador.fin" :opciones="OPCIONES_FIN" :etiqueta="t.listaReglas.finRespuesta" chicos :desactivado="borrador.formato === 'hex'" /></div>
         </template>
         <div class="acciones">
-          <button class="boton boton-chico" type="submit" :disabled="!sePuedeGuardar">Guardar</button>
-          <button class="boton boton-sec boton-chico" type="button" @click="editando = null">Cancelar</button>
-          <button class="boton boton-sec boton-chico borrar" type="button" @click="borrar">Borrar</button>
+          <button class="boton boton-chico" type="submit" :disabled="!sePuedeGuardar">{{ t.listaReglas.guardar }}</button>
+          <button class="boton boton-sec boton-chico" type="button" @click="editando = null">{{ t.listaReglas.cancelar }}</button>
+          <button class="boton boton-sec boton-chico borrar" type="button" @click="borrar">{{ t.listaReglas.borrar }}</button>
         </div>
       </form>
     </li>
 
     <li v-if="editando === 'nuevo'">
       <form class="editor" @submit.prevent="guardar" @keydown.esc="editando = null">
-        <label class="control">Cuando llega
-          <input v-model="borrador.patron" class="mono" maxlength="500" autocomplete="off" spellcheck="false" placeholder="error, o /^E \(\d+\)/" :aria-invalid="!!problemaPatron" />
+        <label class="control">{{ t.listaReglas.cuandoLlega }}
+          <input v-model="borrador.patron" class="mono" maxlength="500" autocomplete="off" spellcheck="false" :placeholder="t.listaReglas.ejemploPatron" :aria-invalid="!!problemaPatron" />
         </label>
         <p v-if="problemaPatron" class="problema" role="alert">{{ problemaPatron }}</p>
-        <p v-else class="ayuda">Texto, sin importar mayúsculas. Entre barras, una expresión regular.</p>
-        <div class="control">Pintar la línea
+        <p v-else class="ayuda">{{ t.listaReglas.ayudaPatron }}</p>
+        <div class="control">{{ t.listaReglas.pintar }}
           <div class="colores">
-            <button type="button" class="color ninguno" :aria-pressed="borrador.color === ''" title="Sin color" aria-label="Sin color" @click="borrador.color = ''"></button>
+            <button type="button" class="color ninguno" :aria-pressed="borrador.color === ''" :title="t.listaReglas.sinColor" :aria-label="t.listaReglas.sinColor" @click="borrador.color = ''"></button>
             <button
               v-for="[clave, c] in COLORES"
               :key="clave"
@@ -163,43 +165,47 @@ function alternar(r: Regla): void {
             ></button>
           </div>
         </div>
-        <div class="control">Además
-          <Interruptor v-model="borrador.pausar" texto="Pausar la consola" titulo="Deja quieta la consola cuando llega, para leer tranquilo lo que vino" />
+        <div class="control">{{ t.listaReglas.ademas }}
+          <Interruptor v-model="borrador.pausar" :texto="t.listaReglas.pausar" :titulo="t.listaReglas.ayudaPausar" />
         </div>
-        <label v-if="perfiles.length" class="control">Vale
-          <select v-model="borrador.perfil" title="Con un perfil, vale solo en las pestañas que lo usan">
-            <option value="">Siempre</option>
-            <option v-for="p in perfiles" :key="p.id" :value="p.id">Con el perfil {{ p.nombre }}</option>
+        <label v-if="perfiles.length" class="control">{{ t.listaReglas.vale }}
+          <select v-model="borrador.perfil" :title="t.listaReglas.ayudaVale">
+            <option value="">{{ t.listaReglas.siempre }}</option>
+            <option v-for="p in perfiles" :key="p.id" :value="p.id">{{ t.listaReglas.conElPerfil(p.nombre) }}</option>
           </select>
         </label>
-        <label class="control">Contestar (vacío: no contesta)
+        <label class="control">{{ t.listaReglas.contestar }}
           <input v-model="borrador.responder" class="mono" maxlength="4096" autocomplete="off" spellcheck="false" :aria-invalid="!!problemaRespuesta" />
         </label>
         <p v-if="problemaRespuesta" class="problema" role="alert">{{ problemaRespuesta }}</p>
         <template v-if="borrador.responder">
-          <div class="control">Formato<Segmentos v-model="borrador.formato" :opciones="OPCIONES_FORMATO" etiqueta="Formato de la respuesta" chicos /></div>
-          <div class="control">Fin de línea<Segmentos v-model="borrador.fin" :opciones="OPCIONES_FIN" etiqueta="Fin de línea de la respuesta" chicos :desactivado="borrador.formato === 'hex'" /></div>
+          <div class="control">{{ t.listaReglas.formato }}<Segmentos v-model="borrador.formato" :opciones="OPCIONES_FORMATO" :etiqueta="t.listaReglas.formatoRespuesta" chicos /></div>
+          <div class="control">{{ t.listaReglas.finDeLinea }}<Segmentos v-model="borrador.fin" :opciones="OPCIONES_FIN" :etiqueta="t.listaReglas.finRespuesta" chicos :desactivado="borrador.formato === 'hex'" /></div>
         </template>
         <div class="acciones">
-          <button class="boton boton-chico" type="submit" :disabled="!sePuedeGuardar">Guardar</button>
-          <button class="boton boton-sec boton-chico" type="button" @click="editando = null">Cancelar</button>
+          <button class="boton boton-chico" type="submit" :disabled="!sePuedeGuardar">{{ t.listaReglas.guardar }}</button>
+          <button class="boton boton-sec boton-chico" type="button" @click="editando = null">{{ t.listaReglas.cancelar }}</button>
         </div>
       </form>
     </li>
 
     <li v-if="!visibles.length && editando !== 'nuevo'" class="lista-vacia">
-      Por ejemplo: si llega <code>error</code>, pintalo de rojo; si llega <code>Guru Meditation Error</code>, pausá.
+      <!-- Los pedazos de lugar impar son lo que llega, que va como código -->
+      <template v-for="(pedazo, i) in t.listaReglas.vacia" :key="i">
+        <code v-if="i % 2">{{ pedazo }}</code>
+        <template v-else>{{ pedazo }}</template>
+      </template>
     </li>
   </ul>
 
   <div class="panel-pie">
-    <span v-if="deOtros" :title="`${deOtros} ${deOtros === 1 ? 'es' : 'son'} de otro perfil: valen en las pestañas que lo usan`">
-      Se aplican a cada línea · {{ deOtros }} de otros perfiles
+    <span v-if="deOtros" :title="t.listaReglas.ayudaDeOtros(deOtros, entero(deOtros))">
+      {{ t.listaReglas.seAplicanDeOtros(deOtros, entero(deOtros)) }}
     </span>
-    <span v-else>Se aplican a cada línea.</span>
+    <span v-else>{{ t.listaReglas.seAplican }}</span>
     <button class="boton boton-sec boton-chico" type="button" :disabled="editando === 'nuevo'" @click="abrirEditor('nuevo')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-      Nueva
+      {{ t.listaReglas.nueva }}
     </button>
   </div>
 </template>

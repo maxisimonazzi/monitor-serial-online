@@ -5,6 +5,7 @@
 // Lo que está en curso muestra cómo va y se para con el cuadrado. El lápiz abre el editor en la misma fila.
 // Cada uno puede ser de un perfil: aparece solo en las pestañas que usan ese perfil.
 import { computed, nextTick, reactive, ref } from 'vue';
+import { t } from '../idiomas/index.ts';
 import { nuevoId, type Comando, type Perfil } from '../lib/ajustes.ts';
 import { bytesDeSuma, SUMAS, type Suma } from '../lib/crc.ts';
 import { FINES, FORMATOS, leerHex, textoHex, type Fin, type Formato } from '../lib/envio.ts';
@@ -27,13 +28,13 @@ const OPCIONES_FIN = (Object.keys(FINES) as Fin[]).map((valor) => ({ valor, text
 const OPCIONES_FORMATO = (Object.keys(FORMATOS) as Formato[]).map((valor) => ({ valor, ...FORMATOS[valor] }));
 const OPCIONES_SUMA = (Object.keys(SUMAS) as Suma[]).map((valor) => ({ valor, ...SUMAS[valor] }));
 const CLASES: { valor: Clase; texto: string; titulo: string }[] = [
-  { valor: 'comando', texto: 'Comando', titulo: 'Algo que se manda con un clic, una vez o cada tanto' },
-  { valor: 'secuencia', texto: 'Secuencia', titulo: 'Pasos en orden: mandar, esperar un tiempo, esperar que llegue algo' },
+  { valor: 'comando', texto: t.listaComandos.comando, titulo: t.listaComandos.ayudaComando },
+  { valor: 'secuencia', texto: t.listaComandos.secuencia, titulo: t.listaComandos.ayudaSecuencia },
 ];
 const TIPOS_PASO: { valor: TipoPaso; texto: string }[] = [
-  { valor: 'enviar', texto: 'Enviar' },
-  { valor: 'esperar', texto: 'Esperar' },
-  { valor: 'llega', texto: 'Esperar que llegue' },
+  { valor: 'enviar', texto: t.listaComandos.enviar },
+  { valor: 'esperar', texto: t.listaComandos.esperar },
+  { valor: 'llega', texto: t.listaComandos.llega },
 ];
 
 /** El id de lo que se está editando, 'nuevo' o null. */
@@ -72,7 +73,7 @@ const problemaCada = computed(() => {
   if (n === 0) return '';
   return Number.isInteger(n) && n >= LIMITES_ENVIO.cadaMinimo && n <= LIMITES_ENVIO.ms
     ? ''
-    : `Entre ${LIMITES_ENVIO.cadaMinimo} y ${entero(LIMITES_ENVIO.ms)} ms, o vacío para mandarlo una vez`;
+    : t.listaComandos.problemaCada(entero(LIMITES_ENVIO.cadaMinimo), entero(LIMITES_ENVIO.ms));
 });
 /** Lo que se agrega al final en hex, para verlo antes de guardar: "C5 CD". */
 const vistaSuma = computed(() => {
@@ -87,7 +88,7 @@ const vueltasNumero = computed(() => (sinFin.value ? 0 : Number(vueltas.value)))
 const problemaVueltas = computed(() => {
   if (sinFin.value) return '';
   const n = vueltasNumero.value;
-  return Number.isInteger(n) && n >= 1 && n <= LIMITES_ENVIO.vueltas ? '' : `Entre 1 y ${entero(LIMITES_ENVIO.vueltas)} vueltas, o Sin fin`;
+  return Number.isInteger(n) && n >= 1 && n <= LIMITES_ENVIO.vueltas ? '' : t.listaComandos.problemaVueltas(entero(LIMITES_ENVIO.vueltas));
 });
 const problemaSecuencia = computed(() => problemaVueltas.value || problemaDeSecuencia({ pasos: pasos.value.map((x) => x.p), vueltas: vueltasNumero.value }));
 
@@ -101,7 +102,7 @@ function problemaVisible(p: Paso): string {
 /** Por qué no se puede guardar ('' si se puede). */
 const impide = computed(() => {
   if (clase.value === 'secuencia') return problemaSecuencia.value;
-  if (vacio.value) return 'Falta qué se manda';
+  if (vacio.value) return t.listaComandos.faltaQueSeManda;
   return problemaTexto.value || problemaCada.value;
 });
 
@@ -196,13 +197,13 @@ function guardar(): void {
   const id = nuevo ? nuevoId() : editando.value!;
   const perfil = borrador.perfil ? { perfil: borrador.perfil } : {};
   if (clase.value === 'comando') {
-    const nombre = borrador.nombre.trim() || borrador.texto.trim() || 'Sin nombre';
+    const nombre = borrador.nombre.trim() || borrador.texto.trim() || t.listaComandos.sinNombre;
     const c: Comando = { id, nombre, texto: borrador.texto, fin: borrador.fin, formato: borrador.formato, suma: borrador.suma, cada: cadaMs.value, ...perfil };
     comandos.value = nuevo ? [...comandos.value, c] : comandos.value.map((x) => (x.id === id ? c : x));
   } else {
     const listos = pasos.value.map((x) => x.p);
     const primerEnvio = listos.find((p) => p.tipo === 'enviar');
-    const nombre = borrador.nombre.trim() || (primerEnvio?.tipo === 'enviar' && primerEnvio.texto.trim()) || 'Secuencia';
+    const nombre = borrador.nombre.trim() || (primerEnvio?.tipo === 'enviar' && primerEnvio.texto.trim()) || t.listaComandos.nombreSecuencia;
     const s: Secuencia = { id, nombre, pasos: JSON.parse(JSON.stringify(listos)), vueltas: vueltasNumero.value, ...perfil };
     secuencias.value = nuevo ? [...secuencias.value, s] : secuencias.value.map((x) => (x.id === id ? s : x));
   }
@@ -218,68 +219,74 @@ function borrar(): void {
 /** La etiqueta de un comando: el fin de línea, o en hex la suma de control. */
 function etiqueta(c: Comando): string {
   if (c.formato !== 'hex') return FINES[c.fin].texto;
-  return c.suma === 'ninguna' ? 'HEX' : SUMAS[c.suma].texto;
+  return c.suma === 'ninguna' ? t.listaComandos.hex : SUMAS[c.suma].texto;
 }
 
 function tituloComando(c: Comando): string {
-  if (!props.conectado) return 'Conectá una placa para enviar';
-  return c.cada ? `Manda ${c.nombre} cada ${duracion(c.cada)}, hasta que lo pares` : `Enviar ${c.nombre}`;
+  if (!props.conectado) return t.listaComandos.conectaParaEnviar;
+  return c.cada ? t.listaComandos.mandaCada(c.nombre, duracion(c.cada)) : t.listaComandos.enviarComando(c.nombre);
 }
 </script>
 
 <template>
-  <ul ref="lista" class="lista" role="tabpanel" aria-label="Comandos y secuencias">
+  <ul ref="lista" class="lista" role="tabpanel" :aria-label="t.listaComandos.comandosYSecuencias">
     <li v-for="f in filas" :key="f.id" :class="editando === f.id ? '' : 'cmd'">
       <form v-if="editando === f.id" class="editor" @submit.prevent="guardar" @keydown.esc="editando = null">
-        <div v-if="f.clase === 'nuevo'" class="control">Qué es<Segmentos v-model="clase" :opciones="CLASES" etiqueta="Qué es" chicos /></div>
-        <label class="control">Nombre
-          <input v-model="borrador.nombre" maxlength="80" autocomplete="off" :placeholder="clase === 'comando' ? 'Por ejemplo: Pedir estado' : 'Por ejemplo: Conectar al WiFi'" />
+        <div v-if="f.clase === 'nuevo'" class="control">{{ t.listaComandos.queEs }}<Segmentos v-model="clase" :opciones="CLASES" :etiqueta="t.listaComandos.queEs" chicos /></div>
+        <label class="control">{{ t.listaComandos.nombre }}
+          <input v-model="borrador.nombre" maxlength="80" autocomplete="off" :placeholder="clase === 'comando' ? t.listaComandos.ejemploComando : t.listaComandos.ejemploSecuencia" />
         </label>
-        <label v-if="perfiles.length" class="control">Aparece
-          <select v-model="borrador.perfil" title="Con un perfil, aparece solo en las pestañas que lo usan">
-            <option value="">Siempre</option>
-            <option v-for="p in perfiles" :key="p.id" :value="p.id">Con el perfil {{ p.nombre }}</option>
+        <label v-if="perfiles.length" class="control">{{ t.listaComandos.aparece }}
+          <select v-model="borrador.perfil" :title="t.listaComandos.ayudaAparece">
+            <option value="">{{ t.listaComandos.siempre }}</option>
+            <option v-for="p in perfiles" :key="p.id" :value="p.id">{{ t.listaComandos.conPerfil(p.nombre) }}</option>
           </select>
         </label>
 
         <template v-if="clase === 'comando'">
-          <label class="control">Qué se manda
+          <label class="control">{{ t.listaComandos.queSeManda }}
             <input v-model="borrador.texto" class="mono" maxlength="4096" autocomplete="off" spellcheck="false" :aria-invalid="!!problemaTexto" />
           </label>
           <p v-if="problemaTexto" class="problema" role="alert">{{ problemaTexto }}</p>
-          <p v-else-if="vistaSuma" class="ayuda">Al final se agrega <code>{{ vistaSuma }}</code>.</p>
-          <div class="control">Formato<Segmentos v-model="borrador.formato" :opciones="OPCIONES_FORMATO" etiqueta="Formato" chicos /></div>
-          <label v-if="borrador.formato === 'hex'" class="control">Suma de control al final
+          <p v-else-if="vistaSuma" class="ayuda">
+            <!-- Los pedazos de lugar impar son la suma, que va como código -->
+            <template v-for="(pedazo, i) in t.listaComandos.alFinal(vistaSuma)" :key="i">
+              <code v-if="i % 2">{{ pedazo }}</code>
+              <template v-else>{{ pedazo }}</template>
+            </template>
+          </p>
+          <div class="control">{{ t.listaComandos.formato }}<Segmentos v-model="borrador.formato" :opciones="OPCIONES_FORMATO" :etiqueta="t.listaComandos.formato" chicos /></div>
+          <label v-if="borrador.formato === 'hex'" class="control">{{ t.listaComandos.sumaAlFinal }}
             <select v-model="borrador.suma" :title="SUMAS[borrador.suma].titulo">
               <option v-for="o in OPCIONES_SUMA" :key="o.valor" :value="o.valor" :title="o.titulo">{{ o.texto }}</option>
             </select>
           </label>
-          <div v-else class="control">Fin de línea<Segmentos v-model="borrador.fin" :opciones="OPCIONES_FIN" etiqueta="Fin de línea" chicos /></div>
-          <label class="control">Repetir cada
+          <div v-else class="control">{{ t.listaComandos.finDeLinea }}<Segmentos v-model="borrador.fin" :opciones="OPCIONES_FIN" :etiqueta="t.listaComandos.finDeLinea" chicos /></div>
+          <label class="control">{{ t.listaComandos.repetirCada }}
             <span class="con-unidad">
-              <input v-model="borrador.cada" class="mono numero" inputmode="numeric" autocomplete="off" :aria-invalid="!!problemaCada" />ms
+              <input v-model="borrador.cada" class="mono numero" inputmode="numeric" autocomplete="off" :aria-invalid="!!problemaCada" />{{ t.listaComandos.ms }}
             </span>
           </label>
           <p v-if="problemaCada" class="problema" role="alert">{{ problemaCada }}</p>
-          <p v-else class="ayuda">Vacío: se manda una vez. Con un tiempo, se repite hasta que lo parás.</p>
+          <p v-else class="ayuda">{{ t.listaComandos.ayudaRepetir }}</p>
         </template>
 
         <template v-else>
-          <div class="control">Pasos
+          <div class="control">{{ t.listaComandos.pasos }}
             <ol class="pasos">
               <li v-for="(x, i) in pasos" :key="x.k" class="paso">
                 <div class="paso-cabeza">
                   <span class="numero-paso" aria-hidden="true">{{ i + 1 }}</span>
-                  <select :value="x.p.tipo" :aria-label="`Qué hace el paso ${i + 1}`" @change="cambiarTipo(i, ($event.target as HTMLSelectElement).value as TipoPaso)">
-                    <option v-for="t in TIPOS_PASO" :key="t.valor" :value="t.valor">{{ t.texto }}</option>
+                  <select :value="x.p.tipo" :aria-label="t.listaComandos.queHacePaso(i + 1)" @change="cambiarTipo(i, ($event.target as HTMLSelectElement).value as TipoPaso)">
+                    <option v-for="tipo in TIPOS_PASO" :key="tipo.valor" :value="tipo.valor">{{ tipo.texto }}</option>
                   </select>
-                  <button type="button" class="mini" :disabled="i === 0" :aria-label="`Subir el paso ${i + 1}`" title="Subir" @click="mover(i, -1)">
+                  <button type="button" class="mini" :disabled="i === 0" :aria-label="t.listaComandos.subirPaso(i + 1)" :title="t.listaComandos.subir" @click="mover(i, -1)">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
                   </button>
-                  <button type="button" class="mini" :disabled="i === pasos.length - 1" :aria-label="`Bajar el paso ${i + 1}`" title="Bajar" @click="mover(i, 1)">
+                  <button type="button" class="mini" :disabled="i === pasos.length - 1" :aria-label="t.listaComandos.bajarPaso(i + 1)" :title="t.listaComandos.bajar" @click="mover(i, 1)">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
                   </button>
-                  <button type="button" class="mini" :aria-label="`Quitar el paso ${i + 1}`" title="Quitar" @click="quitar(i)">
+                  <button type="button" class="mini" :aria-label="t.listaComandos.quitarPaso(i + 1)" :title="t.listaComandos.quitar" @click="quitar(i)">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17" /></svg>
                   </button>
                 </div>
@@ -291,23 +298,23 @@ function tituloComando(c: Comando): string {
                     autocomplete="off"
                     spellcheck="false"
                     :placeholder="x.p.formato === 'hex' ? '01 03 00 00 00 0A' : 'AT'"
-                    :aria-label="`Qué manda el paso ${i + 1}`"
+                    :aria-label="t.listaComandos.queMandaPaso(i + 1)"
                     :aria-invalid="!!problemaVisible(x.p)"
                   />
                   <div class="paso-fila">
-                    <select v-model="x.p.formato" aria-label="Formato" :title="FORMATOS[x.p.formato].titulo">
+                    <select v-model="x.p.formato" :aria-label="t.listaComandos.formato" :title="FORMATOS[x.p.formato].titulo">
                       <option v-for="o in OPCIONES_FORMATO" :key="o.valor" :value="o.valor">{{ o.texto }}</option>
                     </select>
-                    <select v-if="x.p.formato === 'hex'" v-model="x.p.suma" aria-label="Suma de control al final" :title="SUMAS[x.p.suma].titulo">
-                      <option v-for="o in OPCIONES_SUMA" :key="o.valor" :value="o.valor">{{ o.valor === 'ninguna' ? 'Sin suma' : o.texto }}</option>
+                    <select v-if="x.p.formato === 'hex'" v-model="x.p.suma" :aria-label="t.listaComandos.sumaAlFinal" :title="SUMAS[x.p.suma].titulo">
+                      <option v-for="o in OPCIONES_SUMA" :key="o.valor" :value="o.valor">{{ o.valor === 'ninguna' ? t.listaComandos.sinSuma : o.texto }}</option>
                     </select>
-                    <select v-else v-model="x.p.fin" aria-label="Fin de línea">
-                      <option v-for="o in OPCIONES_FIN" :key="o.valor" :value="o.valor">{{ o.valor === 'nada' ? 'Sin fin de línea' : o.texto }}</option>
+                    <select v-else v-model="x.p.fin" :aria-label="t.listaComandos.finDeLinea">
+                      <option v-for="o in OPCIONES_FIN" :key="o.valor" :value="o.valor">{{ o.valor === 'nada' ? t.listaComandos.sinFinDeLinea : o.texto }}</option>
                     </select>
                   </div>
                 </template>
                 <div v-else-if="x.p.tipo === 'esperar'" class="paso-fila">
-                  <input v-model.number="x.p.ms" class="mono numero" type="number" min="1" :max="LIMITES_ENVIO.ms" :aria-label="`Milisegundos que espera el paso ${i + 1}`" :aria-invalid="!!problemaVisible(x.p)" />ms
+                  <input v-model.number="x.p.ms" class="mono numero" type="number" min="1" :max="LIMITES_ENVIO.ms" :aria-label="t.listaComandos.msPaso(i + 1)" :aria-invalid="!!problemaVisible(x.p)" />{{ t.listaComandos.ms }}
                 </div>
                 <template v-else>
                   <input
@@ -316,13 +323,13 @@ function tituloComando(c: Comando): string {
                     maxlength="500"
                     autocomplete="off"
                     spellcheck="false"
-                    placeholder="OK, o /^\+IPD/"
-                    :aria-label="`Qué tiene que llegar en el paso ${i + 1}`"
+                    :placeholder="t.listaComandos.ejemploLlega"
+                    :aria-label="t.listaComandos.queLlegaPaso(i + 1)"
                     :aria-invalid="!!problemaVisible(x.p)"
                   />
                   <div class="paso-fila">
-                    hasta
-                    <input v-model.number="x.p.limite" class="mono numero" type="number" min="0" :max="LIMITES_ENVIO.ms" :aria-label="`Tiempo límite del paso ${i + 1}, en milisegundos`" />ms
+                    {{ t.listaComandos.hasta }}
+                    <input v-model.number="x.p.limite" class="mono numero" type="number" min="0" :max="LIMITES_ENVIO.ms" :aria-label="t.listaComandos.limitePaso(i + 1)" />{{ t.listaComandos.ms }}
                   </div>
                 </template>
                 <p v-if="problemaVisible(x.p)" class="problema" role="alert">{{ problemaVisible(x.p) }}</p>
@@ -330,23 +337,23 @@ function tituloComando(c: Comando): string {
             </ol>
             <button type="button" class="boton boton-sec boton-mini agregar-paso" :disabled="pasos.length >= LIMITES_ENVIO.pasos" @click="agregarPaso">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-              Paso
+              {{ t.listaComandos.paso }}
             </button>
           </div>
-          <p class="ayuda">«Esperar que llegue» mira lo que llegó desde el último envío; con límite 0 espera lo que haga falta. Si no llega a tiempo, la secuencia se frena.</p>
-          <div class="control">Vueltas
+          <p class="ayuda">{{ t.listaComandos.ayudaLlega }}</p>
+          <div class="control">{{ t.listaComandos.vueltas }}
             <span class="con-unidad">
-              <input v-model.number="vueltas" class="mono numero" type="number" min="1" :max="LIMITES_ENVIO.vueltas" :disabled="sinFin" aria-label="Cuántas vueltas da" :aria-invalid="!!problemaVueltas" />
-              <Interruptor v-model="sinFin" class="chico" texto="Sin fin" titulo="Da vueltas hasta que la pares" />
+              <input v-model.number="vueltas" class="mono numero" type="number" min="1" :max="LIMITES_ENVIO.vueltas" :disabled="sinFin" :aria-label="t.listaComandos.cuantasVueltas" :aria-invalid="!!problemaVueltas" />
+              <Interruptor v-model="sinFin" class="chico" :texto="t.listaComandos.sinFin" :titulo="t.listaComandos.ayudaSinFin" />
             </span>
           </div>
           <p v-if="problemaVueltas" class="problema" role="alert">{{ problemaVueltas }}</p>
         </template>
 
         <div class="acciones">
-          <button class="boton boton-chico" type="submit" :disabled="!!impide" :title="impide || undefined">Guardar</button>
-          <button class="boton boton-sec boton-chico" type="button" @click="editando = null">Cancelar</button>
-          <button v-if="f.clase !== 'nuevo'" class="boton boton-sec boton-chico borrar" type="button" @click="borrar">Borrar</button>
+          <button class="boton boton-chico" type="submit" :disabled="!!impide" :title="impide || undefined">{{ t.listaComandos.guardar }}</button>
+          <button class="boton boton-sec boton-chico" type="button" @click="editando = null">{{ t.listaComandos.cancelar }}</button>
+          <button v-if="f.clase !== 'nuevo'" class="boton boton-sec boton-chico borrar" type="button" @click="borrar">{{ t.listaComandos.borrar }}</button>
         </div>
       </form>
 
@@ -359,17 +366,17 @@ function tituloComando(c: Comando): string {
           <span class="carga">
             <span v-if="enCurso[f.id]" class="texto en-curso" aria-live="polite">{{ enCurso[f.id] }}</span>
             <template v-else>
-              <span class="texto">{{ f.c.texto || '(solo el fin de línea)' }}</span>
-              <span v-if="f.c.perfil" class="etiqueta perfil" :title="`Del perfil ${nombrePerfil(f.c.perfil)}`">{{ nombrePerfil(f.c.perfil) }}</span>
+              <span class="texto">{{ f.c.texto || t.listaComandos.soloFin }}</span>
+              <span v-if="f.c.perfil" class="etiqueta perfil" :title="t.listaComandos.delPerfil(nombrePerfil(f.c.perfil))">{{ nombrePerfil(f.c.perfil) }}</span>
               <span class="etiqueta">{{ etiqueta(f.c) }}</span>
               <span v-if="f.c.cada" class="etiqueta">{{ duracion(f.c.cada) }}</span>
             </template>
           </span>
         </button>
-        <button v-if="enCurso[f.id]" class="editar parar" type="button" :aria-label="`Parar ${f.c.nombre}`" :title="`Parar ${f.c.nombre}`" @click="emit('parar', f.id)">
+        <button v-if="enCurso[f.id]" class="editar parar" type="button" :aria-label="t.listaComandos.parar(f.c.nombre)" :title="t.listaComandos.parar(f.c.nombre)" @click="emit('parar', f.id)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor" /></svg>
         </button>
-        <button v-else class="editar" type="button" :aria-label="`Editar ${f.c.nombre}`" :title="`Editar ${f.c.nombre}`" @click="abrir(f)">
+        <button v-else class="editar" type="button" :aria-label="t.listaComandos.editar(f.c.nombre)" :title="t.listaComandos.editar(f.c.nombre)" @click="abrir(f)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4ZM13 7l4 4" /></svg>
         </button>
       </template>
@@ -379,7 +386,7 @@ function tituloComando(c: Comando): string {
           class="enviar"
           type="button"
           :disabled="!conectado || !!enCurso[f.id] || !!problemaDeSecuencia(f.s)"
-          :title="!conectado ? 'Conectá una placa para correrla' : `Corre ${f.s.nombre}: ${f.s.pasos.length} pasos en orden`"
+          :title="!conectado ? t.listaComandos.conectaParaCorrer : t.listaComandos.correSecuencia(f.s.nombre, f.s.pasos.length, entero(f.s.pasos.length))"
           @click="emit('correr', f.s)"
         >
           <span v-if="enCurso[f.id]" class="led on" aria-hidden="true"></span>
@@ -389,35 +396,35 @@ function tituloComando(c: Comando): string {
             <span v-if="enCurso[f.id]" class="texto en-curso" aria-live="polite">{{ enCurso[f.id] }}</span>
             <span v-else-if="problemaDeSecuencia(f.s)" class="texto error">{{ problemaDeSecuencia(f.s) }}</span>
             <span v-else class="texto">{{ resumenSecuencia(f.s) }}</span>
-            <span v-if="f.s.perfil && !enCurso[f.id]" class="etiqueta perfil" :title="`Del perfil ${nombrePerfil(f.s.perfil)}`">{{ nombrePerfil(f.s.perfil) }}</span>
+            <span v-if="f.s.perfil && !enCurso[f.id]" class="etiqueta perfil" :title="t.listaComandos.delPerfil(nombrePerfil(f.s.perfil))">{{ nombrePerfil(f.s.perfil) }}</span>
           </span>
         </button>
-        <button v-if="enCurso[f.id]" class="editar parar" type="button" :aria-label="`Parar ${f.s.nombre}`" :title="`Parar ${f.s.nombre}`" @click="emit('parar', f.id)">
+        <button v-if="enCurso[f.id]" class="editar parar" type="button" :aria-label="t.listaComandos.parar(f.s.nombre)" :title="t.listaComandos.parar(f.s.nombre)" @click="emit('parar', f.id)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor" /></svg>
         </button>
-        <button v-else class="editar" type="button" :aria-label="`Editar ${f.s.nombre}`" :title="`Editar ${f.s.nombre}`" @click="abrir(f)">
+        <button v-else class="editar" type="button" :aria-label="t.listaComandos.editar(f.s.nombre)" :title="t.listaComandos.editar(f.s.nombre)" @click="abrir(f)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4ZM13 7l4 4" /></svg>
         </button>
       </template>
     </li>
 
     <li v-if="!filas.length" class="lista-vacia">
-      Guardá acá lo que mandás seguido. Después, un clic y se envía. También secuencias: mandar, esperar la respuesta, seguir.
+      {{ t.listaComandos.vacia }}
     </li>
   </ul>
 
   <div class="panel-pie">
-    <button v-if="hayEnCurso" class="boton boton-sec boton-chico parar-todo" type="button" title="Para todo lo que se está mandando solo" @click="emit('pararTodo')">
+    <button v-if="hayEnCurso" class="boton boton-sec boton-chico parar-todo" type="button" :title="t.listaComandos.ayudaPararTodo" @click="emit('pararTodo')">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor" /></svg>
-      Parar todo
+      {{ t.listaComandos.pararTodo }}
     </button>
-    <span v-else-if="deOtros" :title="`${deOtros} ${deOtros === 1 ? 'es' : 'son'} de otro perfil: aparecen en las pestañas que lo usan`">
-      Un clic y se envía · {{ deOtros }} de otros perfiles
+    <span v-else-if="deOtros" :title="t.listaComandos.ayudaDeOtros(deOtros, entero(deOtros))">
+      {{ t.listaComandos.unClicDeOtros(deOtros, entero(deOtros)) }}
     </span>
-    <span v-else>Un clic y se envía.</span>
+    <span v-else>{{ t.listaComandos.unClic }}</span>
     <button class="boton boton-sec boton-chico" type="button" :disabled="editando === 'nuevo'" @click="abrirNuevo">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-      Nuevo
+      {{ t.listaComandos.nuevo }}
     </button>
   </div>
 </template>

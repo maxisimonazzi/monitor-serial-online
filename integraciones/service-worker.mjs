@@ -36,8 +36,8 @@ export default function serviceWorker() {
           hash.update(await readFile(join(raiz, r)));
         }
         const version = hash.digest('hex').slice(0, 12);
-        // La página se pide por la carpeta ("./"), no por index.html
-        const archivos = rutas.map((r) => (r === 'index.html' ? '' : r));
+        // Cada página (una por idioma) se pide por su carpeta ("./", "en/"), no por index.html
+        const archivos = rutas.map((r) => (r === 'index.html' || r.endsWith('/index.html') ? r.slice(0, -'index.html'.length) : r));
         const sw = join(raiz, 'sw.js');
         const plantilla = await readFile(sw, 'utf8');
         if (!plantilla.includes('__ARCHIVOS__')) throw new Error('dist/sw.js no tiene la marca __ARCHIVOS__');

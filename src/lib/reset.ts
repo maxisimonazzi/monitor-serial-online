@@ -8,13 +8,15 @@
 //   modo de grabación. Al final se espera a que el chip lea sus pines de arranque y recién ahí
 //   DTR y RTS vuelven a como los dejó el usuario.
 
+import { t } from '../idiomas/index.ts';
 import type { Senales } from './puerto.ts';
 
 export type TipoReset = 'arduino' | 'esp32';
 
+// El nombre y lo que hace cada uno salen del diccionario cada vez que se leen (siguen al idioma)
 export const RESETS: Record<TipoReset, { nombre: string; detalle: string }> = {
-  arduino: { nombre: 'Arduino', detalle: 'Pulso en DTR, como hace el IDE de Arduino' },
-  esp32: { nombre: 'ESP32', detalle: 'Pulso en RTS con DTR apagado: reinicia y arranca tu programa' },
+  arduino: { get nombre() { return t.reset.arduino.nombre; }, get detalle() { return t.reset.arduino.detalle; } },
+  esp32: { get nombre() { return t.reset.esp32.nombre; }, get detalle() { return t.reset.esp32.detalle; } },
 };
 
 export interface ConSenales {

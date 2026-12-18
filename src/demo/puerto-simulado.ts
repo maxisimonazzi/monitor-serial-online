@@ -22,6 +22,8 @@
 // La del horno (y la de terminal) entienden "recibir 1048576": esperan esa cantidad de bytes sin
 // buscar líneas y al final dicen cuántos llegaron, en cuánto tiempo y su CRC-32, para probar el envío
 // de archivos. El navegador baja este archivo solo cuando la página se abre con ?simular.
+// Lo que escriben para que lo lea una persona sale en el idioma de la página; los comandos valen en los dos.
+import { t } from '../idiomas/index.ts';
 import type { Ajustes } from '../lib/ajustes.ts';
 import { conSuma, crc32, valorSuma } from '../lib/crc.ts';
 
@@ -288,7 +290,7 @@ function crearPlaca(modo: string, info: SerialPortInfo, serial: EventTarget) {
     pwm = Math.round(u);
     temp += u * 0.06 - (temp - 25) * 0.035;
     ms += 500;
-    return `setpoint:${sp} temp:${temp.toFixed(2)} pwm:${pwm}\r\n`;
+    return `${t.demo.medicion(String(sp), temp.toFixed(2), String(pwm))}\r\n`;
   };
   const despues = (espera: number, texto: string) => demoradas.push(window.setTimeout(() => emitir(texto), espera));
   const olvidarDemoradas = () => {
@@ -333,16 +335,17 @@ function crearPlaca(modo: string, info: SerialPortInfo, serial: EventTarget) {
     clearTimeout(relojRecibir);
     if (porRecibir === 0) {
       const s = ((performance.now() - inicioRecibir) / 1000).toFixed(1);
-      terminarRecibir(`\x1b[0;32mI (${ms}) recibir: llegaron ${recibidos} bytes en ${s} s, CRC-32 ${crcRecibido.toString(16).toUpperCase().padStart(8, '0')}\x1b[0m\r\n`);
-    } else relojRecibir = window.setTimeout(() => terminarRecibir(`\x1b[0;31mE (${ms}) recibir: se cortó, llegaron ${recibidos} bytes y faltan ${porRecibir}\x1b[0m\r\n`), 3000);
+      const crc = crcRecibido.toString(16).toUpperCase().padStart(8, '0');
+      terminarRecibir(`\x1b[0;32mI (${ms}) ${t.demo.recibir.llegaron(String(recibidos), s, crc)}\x1b[0m\r\n`);
+    } else relojRecibir = window.setTimeout(() => terminarRecibir(`\x1b[0;31mE (${ms}) ${t.demo.recibir.seCorto(String(recibidos), String(porRecibir))}\x1b[0m\r\n`), 3000);
   };
   const empezarRecibir = (n: number) => {
     porRecibir = n;
     recibidos = 0;
     crcRecibido = 0;
     inicioRecibir = performance.now();
-    emitir(`\x1b[0;32mI (${ms}) recibir: espero ${n} bytes\x1b[0m\r\n`);
-    relojRecibir = window.setTimeout(() => terminarRecibir(`\x1b[0;31mE (${ms}) recibir: no llegó nada\x1b[0m\r\n`), 30_000);
+    emitir(`\x1b[0;32mI (${ms}) ${t.demo.recibir.espero(String(n))}\x1b[0m\r\n`);
+    relojRecibir = window.setTimeout(() => terminarRecibir(`\x1b[0;31mE (${ms}) ${t.demo.recibir.nada}\x1b[0m\r\n`), 30_000);
   };
 
   const arrancar = () => {
@@ -373,21 +376,21 @@ function crearPlaca(modo: string, info: SerialPortInfo, serial: EventTarget) {
         if (avance <= 100) {
           // La barra vuelve al principio del renglón y lo escribe de nuevo, más llena
           const lleno = Math.round(avance / 5);
-          emitir(`\rCargando la configuración [${'#'.repeat(lleno)}${'.'.repeat(20 - lleno)}] ${String(avance).padStart(3)} %`);
+          emitir(`\r${t.demo.terminal.cargando(`[${'#'.repeat(lleno)}${'.'.repeat(20 - lleno)}]`, String(avance).padStart(3))}`);
           avance += 5;
-          if (avance > 100) emitir('\r\n\x1b[0;32mI (812) app: listo\x1b[0m\r\n');
+          if (avance > 100) emitir(`\r\n\x1b[0;32mI (812) ${t.demo.terminal.listo}\x1b[0m\r\n`);
           return;
         }
         // Lo que mide, en un renglón que se reescribe; cada tanto queda y sale un aviso abajo
         paso();
-        emitir(`\rtemp: ${temp.toFixed(2)} °C  pwm: ${String(pwm).padStart(3)} %`);
-        if (++vueltas % 12 === 0) emitir(`\r\n\x1b[0;32mI (${ms}) pid: ${Math.abs(temp - sp) < 1 ? 'en temperatura' : 'calentando'}\x1b[0m\r\n`);
+        emitir(`\r${t.demo.terminal.medicion(temp.toFixed(2), String(pwm).padStart(3))}`);
+        if (++vueltas % 12 === 0) emitir(`\r\n\x1b[0;32mI (${ms}) ${Math.abs(temp - sp) < 1 ? t.demo.terminal.enTemperatura : t.demo.terminal.calentando}\x1b[0m\r\n`);
       }, 250);
       return;
     }
     emitir('ets Jun  8 2016 00:22:57\r\n\r\nrst:0x1 (POWERON_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)\r\n');
     emitir('\x1b[0;32mI (31) boot: ESP-IDF v5.3.2 2nd stage bootloader\x1b[0m\r\n');
-    emitir('\x1b[0;33mW (415) wifi: sin credenciales guardadas, sigo sin red\x1b[0m\r\n');
+    emitir(`\x1b[0;33mW (415) ${t.demo.sinWifi}\x1b[0m\r\n`);
     reloj = window.setInterval(() => {
       // Mientras recibe un archivo no escribe nada más
       if (porRecibir) return;
@@ -467,14 +470,15 @@ function crearPlaca(modo: string, info: SerialPortInfo, serial: EventTarget) {
             continue;
           }
           const m = /^setpoint\s+(-?\d+(?:\.\d+)?)$/.exec(l);
-          const r = /^recibir\s+(\d{1,9})$/.exec(l);
+          // "recibir N" o, en inglés, "receive N"
+          const r = /^(?:recibir|receive)\s+(\d{1,9})$/.exec(l);
           if (r) empezarRecibir(Math.max(1, Math.min(64e6, Number(r[1]))));
           else if (m) {
             sp = Number(m[1]);
-            emitir(`\x1b[0;32mI (${ms}) pid: setpoint = ${sp.toFixed(1)} °C\x1b[0m\r\n`);
+            emitir(`\x1b[0;32mI (${ms}) ${t.demo.setpoint(sp.toFixed(1))}\x1b[0m\r\n`);
           } else if (comandoAt(l)) {
             // contestó como un ESP con firmware AT
-          } else if (l) emitir(`\x1b[0;31mE (${ms}) consola: no conozco "${l}"\x1b[0m\r\n`);
+          } else if (l) emitir(`\x1b[0;31mE (${ms}) ${t.demo.noConozco(l)}\x1b[0m\r\n`);
         }
         return linea;
       };
@@ -492,7 +496,7 @@ function crearPlaca(modo: string, info: SerialPortInfo, serial: EventTarget) {
     async setSignals(s: SerialOutputSignals) {
       if (s.break === true) inicioBreak = performance.now();
       else if (s.break === false && inicioBreak) {
-        emitir(`\x1b[0;32mI (${ms}) uart: llegó un break de ${Math.round(performance.now() - inicioBreak)} ms\x1b[0m\r\n`);
+        emitir(`\x1b[0;32mI (${ms}) ${t.demo.llegoBreak(String(Math.round(performance.now() - inicioBreak)))}\x1b[0m\r\n`);
         inicioBreak = 0;
       }
       const antes = senales;
@@ -535,7 +539,7 @@ function crearPlaca(modo: string, info: SerialPortInfo, serial: EventTarget) {
         const [x, y] = [Number(cuenta[1]), Number(cuenta[3])];
         respuesta = String(cuenta[2] === '+' ? x + y : cuenta[2] === '-' ? x - y : x * y);
       } else if (/^-?\d+$/.test(l)) respuesta = String(Number(l));
-      else if (l === 'help()') respuesta = 'MicroPython simulado: probá 2+3, Ctrl+C o Ctrl+D';
+      else if (l === 'help()') respuesta = t.demo.ayudaRepl;
       else if (l) respuesta = `Traceback (most recent call last):\r\n  File "<stdin>", line 1, in <module>\r\nNameError: name '${l.split(/\W/)[0] || l}' isn't defined`;
       emitir(`\r\n${respuesta ? `${respuesta}\r\n` : ''}>>> `);
     } else if (b >= 0x20) {
