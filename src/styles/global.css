@@ -782,6 +782,8 @@ button, input, select { font: inherit; color: inherit; }
   .solo-angosto { display: none !important; }
   /* La marca no se achica: con varios puertos, si falta lugar, se corre la tira de pestañas */
   .marca { flex-shrink: 0; }
+  /* Un error largo no manda los controles a otro renglón: ocupa lo que sobra y termina en "…" (entero, al pasar el mouse) */
+  .estado:has(.error) { flex: 1 1 214px; }
 }
 /* Un celular: la barra de la consola deja la vista y buscar (lo demás va en "⋯") y la letra achica */
 @media (max-width: 640px) {
