@@ -336,15 +336,15 @@ function crearPlaca(modo: string, info: SerialPortInfo, serial: EventTarget) {
     if (porRecibir === 0) {
       const s = ((performance.now() - inicioRecibir) / 1000).toFixed(1);
       const crc = crcRecibido.toString(16).toUpperCase().padStart(8, '0');
-      terminarRecibir(`\x1b[0;32mI (${ms}) ${t.demo.recibir.llegaron(String(recibidos), s, crc)}\x1b[0m\r\n`);
-    } else relojRecibir = window.setTimeout(() => terminarRecibir(`\x1b[0;31mE (${ms}) ${t.demo.recibir.seCorto(String(recibidos), String(porRecibir))}\x1b[0m\r\n`), 3000);
+      terminarRecibir(`\x1b[0;32mI (${ms}) ${t.demo.recibir.llegaron(recibidos, s, crc)}\x1b[0m\r\n`);
+    } else relojRecibir = window.setTimeout(() => terminarRecibir(`\x1b[0;31mE (${ms}) ${t.demo.recibir.seCorto(recibidos, porRecibir)}\x1b[0m\r\n`), 3000);
   };
   const empezarRecibir = (n: number) => {
     porRecibir = n;
     recibidos = 0;
     crcRecibido = 0;
     inicioRecibir = performance.now();
-    emitir(`\x1b[0;32mI (${ms}) ${t.demo.recibir.espero(String(n))}\x1b[0m\r\n`);
+    emitir(`\x1b[0;32mI (${ms}) ${t.demo.recibir.espero(n)}\x1b[0m\r\n`);
     relojRecibir = window.setTimeout(() => terminarRecibir(`\x1b[0;31mE (${ms}) ${t.demo.recibir.nada}\x1b[0m\r\n`), 30_000);
   };
 

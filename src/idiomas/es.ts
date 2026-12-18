@@ -279,12 +279,15 @@ export default {
     // La pantalla de antes de conectar, en la demo (?simular)
     demo: {
       titulo: 'Probalo con una placa simulada',
-      /** Partido por los botones Conectar y Otro puerto, que van en negrita: antes Conectar entre Otro puerto despues */
+      /**
+       * Partido por los botones, que van en negrita: antes Conectar entre + despues. El de otro puerto se
+       * nombra por su ícono, porque en el celular y con varios puertos abiertos no tiene texto.
+       */
       explicacion: {
         antes:
           'Es la demo: hay cinco placas de mentira enchufadas, un ESP32 que controla un horno, un GPS, un esclavo Modbus, un sensor que manda tramas binarias y una placa que reescribe el renglón. Tocá ',
-        entre: ' y se abre la primera libre; con ',
-        despues: ' abrís otra.',
+        entre: ' y se abre la primera libre; con el ',
+        despues: ' de arriba abrís otra.',
       },
       aparte: 'Lo que cambies en la demo se guarda aparte y no toca tus ajustes.',
       salir: 'Salir de la demo',
@@ -293,16 +296,15 @@ export default {
     // El pie de la consola: contadores, marcadores, grabación y pausa
     pie: {
       errores: 'Errores',
-      /** Lo que va después de la cuenta. En castellano no cambia con la cantidad */
-      lineas: (n: number, tramas: boolean): string => (tramas ? 'tramas' : 'líneas'),
+      /** Lo que va después de la cuenta */
+      lineas: (n: number, tramas: boolean): string => (tramas ? (n === 1 ? 'trama' : 'tramas') : n === 1 ? 'línea' : 'líneas'),
       crcMal: 'con CRC mal',
       ayudaCrcMal: 'Tramas recibidas que no cierran: el CRC no da o les faltan bytes',
       excepciones: (n: number): string => (n === 1 ? 'excepción' : 'excepciones'),
       ayudaExcepciones: 'Respuestas en las que el esclavo dice que no pudo (función o dirección que no tiene, valor no válido…)',
       checksumMal: 'con checksum mal',
       ayudaChecksumMal: 'Sentencias en las que el checksum (lo que va después del *) no coincide',
-      /** En castellano no cambia con la cantidad */
-      descartadas: (n: number, cuantas: string) => `y ${cuantas} viejas descartadas`,
+      descartadas: (n: number, cuantas: string) => `y ${cuantas} ${n === 1 ? 'vieja descartada' : 'viejas descartadas'}`,
       ayudaDescartadas: 'Para no llenar la memoria, se guardan las últimas líneas: las más viejas se descartaron',
       marcadores: (n: number): string => (n === 1 ? 'marcador' : 'marcadores'),
       marcadorAnterior: 'Marcador anterior',
@@ -467,8 +469,11 @@ export default {
     vacia: 'Guardá acá lo que mandás seguido. Después, un clic y se envía. También secuencias: mandar, esperar la respuesta, seguir.',
     unClic: 'Un clic y se envía.',
     /** Al pie, si hay comandos o secuencias de otros perfiles, que en esta pestaña no se ven */
-    unClicDeOtros: (n: number, cuantos: string) => `Un clic y se envía · ${cuantos} de otros perfiles`,
-    ayudaDeOtros: (n: number, cuantos: string) => `${cuantos} ${n === 1 ? 'es' : 'son'} de otro perfil: aparecen en las pestañas que lo usan`,
+    unClicDeOtros: (n: number, cuantos: string) => `Un clic y se envía · ${cuantos} de ${n === 1 ? 'otro perfil' : 'otros perfiles'}`,
+    ayudaDeOtros: (n: number, cuantos: string) =>
+      n === 1
+        ? `${cuantos} es de otro perfil: aparece en las pestañas que lo usan`
+        : `${cuantos} son de otros perfiles: aparecen en las pestañas que los usan`,
     nuevo: 'Nuevo',
     pararTodo: 'Parar todo',
     ayudaPararTodo: 'Para todo lo que se está mandando solo',
@@ -479,7 +484,8 @@ export default {
     /** Un comando con Repetir cada: la duración ya viene escrita ("500 ms", "2 s") */
     mandaCada: (nombre: string, cada: string) => `Manda ${nombre} cada ${cada}, hasta que lo pares`,
     conectaParaCorrer: 'Conectá una placa para correrla',
-    correSecuencia: (nombre: string, n: number, cuantos: string) => `Corre ${nombre}: ${cuantos} pasos en orden`,
+    correSecuencia: (nombre: string, n: number, cuantos: string) =>
+      n === 1 ? `Corre ${nombre}: ${cuantos} paso` : `Corre ${nombre}: ${cuantos} pasos en orden`,
     /** En lugar del texto, si el comando solo manda el fin de línea */
     soloFin: '(solo el fin de línea)',
     /** La etiqueta de un comando en hex sin suma de control */
@@ -547,7 +553,8 @@ export default {
     limitePaso: (n: number) => `Tiempo límite del paso ${n}, en milisegundos`,
     /** El botón que agrega un paso */
     paso: 'Paso',
-    ayudaLlega: '«Esperar que llegue» mira lo que llegó desde el último envío; con límite 0 espera lo que haga falta. Si no llega a tiempo, la secuencia se frena.',
+    ayudaLlega:
+      '«Esperar que llegue» mira lo que llegó desde el último envío; con límite 0 espera lo que haga falta. Si no llega a tiempo, la secuencia se frena. Mientras espera con límite, lo demás que se manda solo hace fila, para no mezclar las respuestas.',
     vueltas: 'Vueltas',
     cuantasVueltas: 'Cuántas vueltas da',
     sinFin: 'Sin fin',
@@ -595,8 +602,11 @@ export default {
     vacia: ['Por ejemplo: si llega ', 'error', ', pintalo de rojo; si llega ', 'Guru Meditation Error', ', pausá.'],
     seAplican: 'Se aplican a cada línea.',
     /** Al pie, si hay reglas de otros perfiles, que en esta pestaña no valen */
-    seAplicanDeOtros: (n: number, cuantas: string) => `Se aplican a cada línea · ${cuantas} de otros perfiles`,
-    ayudaDeOtros: (n: number, cuantas: string) => `${cuantas} ${n === 1 ? 'es' : 'son'} de otro perfil: valen en las pestañas que lo usan`,
+    seAplicanDeOtros: (n: number, cuantas: string) => `Se aplican a cada línea · ${cuantas} de ${n === 1 ? 'otro perfil' : 'otros perfiles'}`,
+    ayudaDeOtros: (n: number, cuantas: string) =>
+      n === 1
+        ? `${cuantas} es de otro perfil: vale en las pestañas que lo usan`
+        : `${cuantas} son de otros perfiles: valen en las pestañas que los usan`,
     nueva: 'Nueva',
 
     // Cada regla de la lista
@@ -647,9 +657,11 @@ export default {
     llegoBreak: (ms: string) => `uart: llegó un break de ${ms} ms`,
     /** "recibir N": la placa espera N bytes y dice cuántos llegaron, para probar el envío de archivos */
     recibir: {
-      espero: (n: string) => `recibir: espero ${n} bytes`,
-      llegaron: (n: string, segundos: string, crc: string) => `recibir: llegaron ${n} bytes en ${segundos} s, CRC-32 ${crc}`,
-      seCorto: (llegaron: string, faltan: string) => `recibir: se cortó, llegaron ${llegaron} bytes y faltan ${faltan}`,
+      espero: (n: number) => `recibir: espero ${n} ${n === 1 ? 'byte' : 'bytes'}`,
+      llegaron: (n: number, segundos: string, crc: string) =>
+        `recibir: ${n === 1 ? 'llegó 1 byte' : `llegaron ${n} bytes`} en ${segundos} s, CRC-32 ${crc}`,
+      seCorto: (n: number, faltan: number) =>
+        `recibir: se cortó, ${n === 1 ? 'llegó 1 byte' : `llegaron ${n} bytes`} y ${faltan === 1 ? 'falta' : 'faltan'} ${faltan}`,
       nada: 'recibir: no llegó nada',
     },
     /** La placa del modo terminal (?simular=terminal), que reescribe su renglón */
@@ -725,6 +737,8 @@ export default {
     },
     /** Por qué falló una secuencia o un comando que se repite */
     noSePudoEnviar: 'no se pudo enviar',
+    /** Mientras otra secuencia habla con la placa: lo demás que se manda solo va después */
+    esperaTurno: 'espera su turno',
     /** Un comando que se manda cada tanto. Cómo va, con · entre las partes: "cada 100 ms · 11 veces" */
     repeticion: {
       /** El aviso de la consola al empezar */
@@ -732,10 +746,10 @@ export default {
       cada: (tiempo: string) => `cada ${tiempo}`,
       veces: (n: number, cuantas: string) => `${cuantas} ${n === 1 ? 'vez' : 'veces'}`,
       /** Las veces que no salió porque el puerto todavía estaba mandando la anterior */
-      noSalieron: (cuantos: string) => `${cuantos} no salieron`,
-      /** El aviso de la consola al pararlo; los que no salieron y el motivo pueden faltar */
-      parada: (nombre: string, n: number, cuantas: string, salteados: string, motivo: string) =>
-        `Se paró «${nombre}» después de ${cuantas} ${n === 1 ? 'vez' : 'veces'}${salteados ? `; ${salteados} no salieron porque el puerto no daba abasto` : ''}${motivo ? ` (${motivo})` : ''}`,
+      noSalieron: (n: number, cuantos: string) => `${cuantos} no ${n === 1 ? 'salió' : 'salieron'}`,
+      /** El aviso de la consola al pararlo; lo que no salió (`noSalieron`, o '') y el motivo pueden faltar */
+      parada: (nombre: string, n: number, cuantas: string, noSalieron: string, motivo: string) =>
+        `Se paró «${nombre}» después de ${cuantas} ${n === 1 ? 'vez' : 'veces'}${noSalieron ? `; ${noSalieron} porque el puerto no daba abasto` : ''}${motivo ? ` (${motivo})` : ''}`,
       /** Falló un envío */
       frenada: (nombre: string, n: number, cuantas: string, motivo: string) => `«${nombre}» se frenó después de ${cuantas} ${n === 1 ? 'vez' : 'veces'}: ${motivo}`,
     },
@@ -780,7 +794,7 @@ export default {
       `Mandando «${nombre}» (${tamano}) ${pedazo === null ? 'línea por línea' : `en pedazos de ${pedazo}`}${pausa ? `, ${pausa} entre uno y otro` : ''}`,
     /** `n` es la cantidad de bytes y `bytes`, la misma ya escrita */
     archivoListo: (nombre: string, n: number, bytes: string, tiempo: string, velocidad: string, crc: string) =>
-      `Listo: «${nombre}», ${bytes} bytes en ${tiempo} (${velocidad}/s) · CRC-32 ${crc}`,
+      `Listo: «${nombre}», ${bytes} ${n === 1 ? 'byte' : 'bytes'} en ${tiempo} (${velocidad}/s) · CRC-32 ${crc}`,
     /** Se cortó a pedido (sin motivo) o porque pasó algo (`motivo`, uno de `motivos`) */
     archivoCortado: (nombre: string, motivo: string, enviados: string, total: string) =>
       `Se cortó «${nombre}»${motivo ? ` (${motivo})` : ''}: salieron ${enviados} de ${total}`,
@@ -847,7 +861,10 @@ export default {
     // Los avisos que quedan en el archivo
     seLimpio: 'Se limpió la consola',
     /** `n` es la cantidad de líneas y `cuantas`, la misma ya escrita */
-    lineasPerdidas: (n: number, cuantas: string) => `(se perdieron ${cuantas} líneas: llegaron más rápido de lo que se grababan)`,
+    lineasPerdidas: (n: number, cuantas: string) =>
+      n === 1
+        ? `(se perdió ${cuantas} línea: llegó más rápido de lo que se grababa)`
+        : `(se perdieron ${cuantas} líneas: llegaron más rápido de lo que se grababan)`,
     seCorto: (detalle: string) => `Se cortó la grabación (${detalle})`,
     errorDesconocido: 'error desconocido',
   },

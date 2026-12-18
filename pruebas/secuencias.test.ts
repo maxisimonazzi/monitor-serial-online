@@ -24,6 +24,8 @@ import {
   type Final,
   type Paso,
   type Secuencia,
+  type Tarea,
+  Turno,
 } from '../src/lib/secuencias.ts';
 
 const cod = new TextEncoder();
@@ -73,6 +75,7 @@ function entornoFalso(reloj: RelojFalso, sale = true) {
   const enviados: string[] = [];
   const entorno: Entorno = {
     reloj,
+    turno: new Turno(),
     enviar: async (b) => {
       enviados.push(dec.decode(b));
       return sale;
@@ -229,7 +232,7 @@ test('el envío periódico va a ritmo fijo y cuenta', async () => {
 test('si el puerto no terminó de mandar el anterior, esa vez se saltea', async () => {
   const reloj = new RelojFalso();
   const control = { soltar: () => {} };
-  const entorno: Entorno = { reloj, enviar: () => new Promise<boolean>((listo) => (control.soltar = () => listo(true))) };
+  const entorno: Entorno = { reloj, turno: new Turno(), enviar: () => new Promise<boolean>((listo) => (control.soltar = () => listo(true))) };
   const r = new Repeticion({ id: 'c', nombre: 'Lento' }, cod.encode('x'), 10, entorno);
   r.empezar();
   await reloj.avanzar(30);
@@ -252,6 +255,129 @@ test('el envío periódico no baja de 10 ms y no se pone al día de a ráfagas',
   await reloj.avanzar(100);
   assert.equal(enviados.length, 11);
   r.parar();
+});
+
+/** Varias cosas mandándose solas por el mismo puerto: todas reciben lo que llega, como en Monitor. */
+function enUnPuerto() {
+  const reloj = new RelojFalso();
+  const { enviados, entorno } = entornoFalso(reloj);
+  const tareas: Tarea[] = [];
+  const empezar = <T extends Tarea>(tarea: T): T => {
+    tareas.push(tarea);
+    tarea.empezar();
+    return tarea;
+  };
+  return {
+    reloj,
+    enviados,
+    tareas,
+    correr: (nombre: string, pasos: Paso[], vueltas = 1) => empezar(new Corrida({ id: nombre, nombre, pasos, vueltas }, entorno)),
+    repetir: (texto: string, cada: number) => empezar(new Repeticion({ id: texto, nombre: texto }, cod.encode(texto), cada, entorno)),
+    llega: async (texto: string) => {
+      for (const tarea of tareas) if (!tarea.final) tarea.recibir(cod.encode(texto));
+      await tanda();
+    },
+  };
+}
+
+test('una secuencia no toma la respuesta de un comando que se repite, y el comando la espera', async () => {
+  const p = enUnPuerto();
+  const ping = p.repetir('ping', 100);
+  await p.reloj.avanzar(50);
+  const s = p.correr('Versión', [enviar('AT', 'nada'), llega('OK'), enviar('AT+GMR', 'nada'), llega('OK')]);
+  // Antes de pedir algo, le deja medio segundo a la respuesta del último ping
+  await p.reloj.avanzar(449);
+  assert.deepEqual(p.enviados, ['ping']);
+  assert.equal(s.detalle, 'paso 1 de 4 · espera su turno');
+  await p.llega('OK\r\n');
+  assert.equal(s.paso, 0);
+  await p.reloj.avanzar(1);
+  assert.deepEqual(p.enviados, ['ping', 'AT']);
+  assert.equal(s.detalle, 'paso 2 de 4 · esperando «OK»');
+  assert.equal(ping.detalle, 'cada 100 ms · 1 vez · espera su turno');
+  await p.reloj.avanzar(300);
+  await p.llega('OK\r\n');
+  assert.deepEqual(p.enviados, ['ping', 'AT', 'AT+GMR']);
+  // Con la última respuesta termina, y el comando sigue con su ritmo desde ahí
+  await p.llega('OK\r\n');
+  assert.deepEqual(s.final, { como: 'termino' });
+  assert.deepEqual(p.enviados, ['ping', 'AT', 'AT+GMR', 'ping']);
+  await p.reloj.avanzar(99);
+  assert.equal(p.enviados.length, 4);
+  await p.reloj.avanzar(1);
+  assert.equal(p.enviados.length, 5);
+  assert.equal(ping.detalle, 'cada 100 ms · 3 veces');
+});
+
+test('nada se mete entre el ">" de un módulo y los datos que está esperando', async () => {
+  const p = enUnPuerto();
+  p.correr('Mandar', [enviar('AT+CIPSEND=4', 'nada'), llega('>'), enviar('hola', 'nada')]);
+  p.repetir('AT', 1000);
+  await tanda();
+  assert.deepEqual(p.enviados, ['AT+CIPSEND=4']);
+  await p.llega('> ');
+  assert.deepEqual(p.enviados, ['AT+CIPSEND=4', 'hola', 'AT']);
+});
+
+test('dos secuencias que esperan respuesta van de a una, en orden', async () => {
+  const p = enUnPuerto();
+  const a = p.correr('A', [enviar('a', 'nada'), llega('OK')]);
+  const b = p.correr('B', [enviar('b', 'nada'), llega('OK')]);
+  p.correr('C', [enviar('c', 'nada')]);
+  await tanda();
+  assert.deepEqual(p.enviados, ['a']);
+  assert.equal(b.detalle, 'paso 1 de 2 · espera su turno');
+  // Este OK es para la primera: la segunda recién ahora manda lo suyo
+  await p.llega('OK\r\n');
+  assert.deepEqual(a.final, { como: 'termino' });
+  assert.deepEqual(p.enviados, ['a', 'b']);
+  assert.equal(b.final, null);
+  await p.llega('OK\r\n');
+  assert.deepEqual(b.final, { como: 'termino' });
+  assert.deepEqual(p.enviados, ['a', 'b', 'c']);
+  assert.equal(p.reloj.pendientes, 0);
+});
+
+test('si se para la que tenía el turno sigue la próxima; si se para todo, ninguna', async () => {
+  const p = enUnPuerto();
+  const a = p.correr('A', [enviar('a', 'nada'), llega('OK', 5000)]);
+  p.correr('B', [enviar('b', 'nada'), llega('OK', 5000)]);
+  p.repetir('c', 100);
+  await tanda();
+  a.parar();
+  await tanda();
+  // La respuesta que no esperó la primera todavía puede llegar
+  assert.deepEqual(p.enviados, ['a']);
+  await p.reloj.avanzar(500);
+  assert.deepEqual(p.enviados, ['a', 'b']);
+  for (const tarea of p.tareas) tarea.parar();
+  await p.reloj.avanzar(10_000);
+  assert.deepEqual(p.enviados, ['a', 'b']);
+  assert.equal(p.reloj.pendientes, 0);
+});
+
+test('con vueltas, los demás salen en la pausa entre una y otra', async () => {
+  const p = enUnPuerto();
+  p.correr('Señal', [enviar('AT+CSQ', 'nada'), llega('OK'), pausa(2000)], 0);
+  p.repetir('ping', 1000);
+  await tanda();
+  assert.deepEqual(p.enviados, ['AT+CSQ']);
+  await p.llega('OK\r\n');
+  assert.deepEqual(p.enviados, ['AT+CSQ', 'ping']);
+  await p.reloj.avanzar(2000);
+  assert.deepEqual(p.enviados, ['AT+CSQ', 'ping', 'ping', 'AT+CSQ']);
+});
+
+test('lo que no espera respuesta, o la espera sin límite, no frena a nadie', async () => {
+  const p = enUnPuerto();
+  p.repetir('ping', 100);
+  p.correr('Sin esperas', [enviar('uno', 'nada'), pausa(50), enviar('dos', 'nada')]);
+  p.correr('Sin límite', [enviar('calibrar', 'nada'), llega('listo', 0), enviar('fin', 'nada')]);
+  await p.reloj.avanzar(1000);
+  assert.equal(p.enviados.filter((x) => x === 'ping').length, 11);
+  assert.deepEqual(p.enviados.filter((x) => x !== 'ping'), ['uno', 'calibrar', 'dos']);
+  await p.llega('listo\n');
+  assert.equal(p.enviados.at(-1), 'fin');
 });
 
 test('la escucha corta en CR, LF y CR LF (aunque llegue partido) y guarda la línea abierta', () => {

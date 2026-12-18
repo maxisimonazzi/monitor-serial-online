@@ -44,6 +44,41 @@ test('ningún texto queda vacío ni lleva guiones largos', () => {
   }
 });
 
+/** Textos que no hay que probar con un 1: los límites (que son fijos) y los que salen solo con más de una vuelta. */
+const NUNCA_UNO = new Set([
+  'app.hastaPuertos',
+  'listaComandos.problemaVueltas',
+  'secuencias.problemas.muchosPasos',
+  'secuencias.problemas.enPaso',
+  'secuencias.resumen.vueltas',
+  'secuencias.corrida.termino',
+]);
+/** Palabras que terminan en s y no son un plural. */
+const SIN_PLURAL = /^(m?s|es|is|was|has|does|sends|waits|chunks)$/;
+
+test('con una sola cosa, los textos van en singular', () => {
+  for (const i of LISTA_IDIOMAS) {
+    for (const { ruta, valor } of hojas(IDIOMAS[i])) {
+      if (typeof valor !== 'function' || NUNCA_UNO.has(ruta)) continue;
+      const texto = String(valor(...Array.from({ length: valor.length }, () => 1)));
+      // "1 líneas", o con una palabra en el medio: "1 viejas descartadas"
+      for (const [junto, ...palabras] of texto.matchAll(/(?<![\d.,])1 (\p{L}+)(?: (\p{L}+))?/gu)) {
+        const plural = palabras.some((p) => p?.endsWith('s') && !SIN_PLURAL.test(p));
+        assert.ok(!plural, `${i}: ${ruta} dice «${junto}»`);
+      }
+    }
+  }
+  const { sesion, listaComandos, listaReglas, grabador, secuencias } = IDIOMAS.es;
+  assert.deepEqual([1, 2].map((n) => sesion.pie.lineas(n, false)), ['línea', 'líneas']);
+  assert.deepEqual([1, 2].map((n) => sesion.pie.lineas(n, true)), ['trama', 'tramas']);
+  assert.deepEqual([1, 2].map((n) => sesion.pie.descartadas(n, String(n))), ['y 1 vieja descartada', 'y 2 viejas descartadas']);
+  assert.deepEqual([1, 2].map((n) => listaComandos.correSecuencia('X', n, String(n))), ['Corre X: 1 paso', 'Corre X: 2 pasos en orden']);
+  assert.equal(listaComandos.ayudaDeOtros(1, '1'), '1 es de otro perfil: aparece en las pestañas que lo usan');
+  assert.equal(listaReglas.ayudaDeOtros(2, '2'), '2 son de otros perfiles: valen en las pestañas que los usan');
+  assert.match(grabador.lineasPerdidas(1, '1'), /^\(se perdió 1 línea: llegó/);
+  assert.deepEqual([1, 2].map((n) => secuencias.repeticion.noSalieron(n, String(n))), ['1 no salió', '2 no salieron']);
+});
+
 test('cada idioma se reconoce por su código y tiene su carpeta', () => {
   const codigos = LISTA_IDIOMAS.map((i) => IDIOMAS[i].idioma.codigo);
   assert.equal(new Set(codigos).size, codigos.length);

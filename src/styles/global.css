@@ -782,6 +782,8 @@ button, input, select { font: inherit; color: inherit; }
   .solo-angosto { display: none !important; }
   /* La marca no se achica: con varios puertos, si falta lugar, se corre la tira de pestañas */
   .marca { flex-shrink: 0; }
+  /* Un error largo no manda los controles a otro renglón: ocupa lo que sobra y termina en "…" (entero, al pasar el mouse) */
+  .estado:has(.error) { flex: 1 1 214px; }
 }
 /* Un celular: la barra de la consola deja la vista y buscar (lo demás va en "⋯") y la letra achica */
 @media (max-width: 640px) {
@@ -812,6 +814,11 @@ button, input, select { font: inherit; color: inherit; }
 /* En los celulares más angostos, con varios puertos, la U1 deja lugar para los botones de la cabecera */
 @media (max-width: 400px) {
   .monitor.varias .marca .ref { display: none; }
+}
+/* En los de 320 px, además, esos botones van más angostos y más juntos: si no, el globo baja a otro renglón */
+@media (max-width: 350px) {
+  .monitor.varias .cabecera { column-gap: 6px; }
+  .monitor.varias .cabecera .boton { padding: 0 10px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .led.parpadea { animation: parpadeo 900ms steps(2, jump-none) infinite; }

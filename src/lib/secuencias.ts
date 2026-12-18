@@ -45,6 +45,9 @@ export const LIMITES_ENVIO = {
 /** Una secuencia sin esperas que da vueltas sin fin no puede tapar el puerto: entre vueltas pasa al menos esto. */
 const PAUSA_ENTRE_VUELTAS = 10;
 
+/** Lo que se le da a la placa para que termine de contestarle a uno antes de que otro le pida algo. */
+const MARGEN_RESPUESTA = 500;
+
 const enRango = (n: unknown, min: number, max: number): n is number => typeof n === 'number' && Number.isInteger(n) && n >= min && n <= max;
 
 /** Qué tiene mal un paso, o '' si está bien. */
@@ -156,10 +159,75 @@ export class Escucha {
   }
 }
 
+/**
+ * Los turnos para lo que se manda solo por un puerto. Una secuencia que manda algo y espera la respuesta se
+ * queda con el turno hasta que termina la conversación: mientras tanto, los comandos que se repiten y las
+ * otras secuencias hacen fila. Si no, el "OK" que la placa le contesta a uno lo podría tomar otro, o algo se
+ * podría meter entre el ">" de un módulo y los datos que está esperando.
+ */
+export class Turno {
+  /** El id de la secuencia que lo tiene ('' si está libre). */
+  private dueno = '';
+  private fila: { id: string; seLoQueda: boolean; seguir: () => void }[] = [];
+  /** Cuándo terminó de salir lo último de cada uno (Infinity si está saliendo): su respuesta puede estar por llegar. */
+  private readonly salidas = new Map<string, number>();
+
+  /**
+   * Pide mandar. Si puede ya, devuelve true; si no, queda en la fila y sigue con `seguir` cuando le toca.
+   * Con `seLoQueda`, nadie más manda hasta que lo suelte.
+   */
+  pedir(id: string, seLoQueda: boolean, seguir: () => void): boolean {
+    if (this.dueno === id) return true;
+    if (this.dueno || this.fila.length) {
+      this.fila.push({ id, seLoQueda, seguir });
+      return false;
+    }
+    if (seLoQueda) this.dueno = id;
+    return true;
+  }
+
+  /** Suelta el turno, o sale de la fila. `contestado`: ya llegó la respuesta a lo último que mandó. */
+  soltar(id: string, contestado = false): void {
+    if (contestado) this.salidas.delete(id);
+    this.fila = this.fila.filter((f) => f.id !== id);
+    if (this.dueno === id) this.dueno = '';
+    // El que sigue arranca un momento después: si se está parando todo, para entonces ya no queda nadie en la fila
+    if (!this.dueno && this.fila.length) queueMicrotask(() => this.repartir());
+  }
+
+  /** Manda con `enviar` y anota cuándo terminó de salir. */
+  async mandar(id: string, reloj: Reloj, enviar: () => Promise<boolean>): Promise<boolean> {
+    this.salidas.set(id, Number.POSITIVE_INFINITY);
+    try {
+      return await enviar();
+    } finally {
+      this.salidas.set(id, reloj.ahora());
+    }
+  }
+
+  /** Los milisegundos que faltan para pedir algo sin que se cruce la respuesta a lo último que mandó otro. */
+  falta(id: string, ahora: number): number {
+    let falta = 0;
+    for (const [otro, salio] of this.salidas) if (otro !== id) falta = Math.max(falta, salio + MARGEN_RESPUESTA - ahora);
+    // Lo que todavía está saliendo no se sabe cuánto va a tardar: se vuelve a mirar
+    return Math.min(falta, MARGEN_RESPUESTA);
+  }
+
+  private repartir(): void {
+    while (!this.dueno && this.fila.length) {
+      const { id, seLoQueda, seguir } = this.fila.shift()!;
+      if (seLoQueda) this.dueno = id;
+      seguir();
+    }
+  }
+}
+
 export type Final = { como: 'termino' } | { como: 'parada'; motivo?: string } | { como: 'fallo'; motivo: string };
 
 export interface Entorno {
   reloj: Reloj;
+  /** El mismo para todo lo que se manda solo por el puerto. */
+  turno: Turno;
   /** Manda los bytes. Devuelve false si no se pudo (por ejemplo, se cerró el puerto). */
   enviar(bytes: Uint8Array): Promise<boolean>;
 }
@@ -196,6 +264,8 @@ export class Corrida implements Tarea {
   private readonly escucha = new Escucha();
   private prueba: Prueba | null = null;
   private cancelar: (() => void) | null = null;
+  /** Tiene algo para mandar y todavía no le toca. */
+  private esperaTurno = false;
   private inicioVuelta = 0;
   private empezo = 0;
 
@@ -226,7 +296,7 @@ export class Corrida implements Tarea {
     if (this.prueba && this.escucha.buscar(this.prueba)) {
       this.prueba = null;
       this.cancelarEspera();
-      this.paso++;
+      this.cumplir();
       void this.seguir();
     }
   }
@@ -236,7 +306,8 @@ export class Corrida implements Tarea {
     const partes = [corrida.paso(Math.min(this.paso + 1, this.pasos.length), this.pasos.length)];
     if (this.vueltas !== 1) partes.push(corrida.vuelta(entero(this.vuelta), this.vueltas ? entero(this.vueltas) : ''));
     const p = this.pasos[this.paso];
-    if (p?.tipo === 'llega' && this.prueba) partes.push(corrida.esperandoQueLlegue(p.patron));
+    if (this.esperaTurno) partes.push(t.secuencias.esperaTurno);
+    else if (p?.tipo === 'llega' && this.prueba) partes.push(corrida.esperandoQueLlegue(p.patron));
     else if (p?.tipo === 'esperar') partes.push(corrida.esperando(duracion(p.ms)));
     return partes.join(' · ');
   }
@@ -251,9 +322,9 @@ export class Corrida implements Tarea {
     return corrida.frenada(this.nombre, donde, final.motivo);
   }
 
-  /** Hace los pasos que siguen, hasta uno que tenga que esperar. */
-  private async seguir(): Promise<void> {
-    const reloj = this.entorno.reloj;
+  /** Hace los pasos que siguen, hasta uno que tenga que esperar. Con `leToca`, viene de la fila a mandar. */
+  private async seguir(leToca = false): Promise<void> {
+    const { reloj, turno } = this.entorno;
     while (!this.final) {
       if (this.paso >= this.pasos.length) {
         if (this.vueltas > 0 && this.vuelta >= this.vueltas) {
@@ -275,17 +346,20 @@ export class Corrida implements Tarea {
           this.terminar({ como: 'fallo', motivo: t.secuencias.corrida.malEscrito(envio.error) });
           return;
         }
+        if (!this.puedeMandar(leToca)) return;
+        leToca = false;
         // Lo que se espera después cuenta desde acá: la respuesta puede llegar antes de que termine de salir
         this.escucha.vaciar();
-        if (envio.bytes.length) {
-          const salio = await this.entorno.enviar(envio.bytes);
+        const { bytes } = envio;
+        if (bytes.length) {
+          const salio = await turno.mandar(this.id, reloj, () => this.entorno.enviar(bytes));
           if (this.final) return;
           if (!salio) {
             this.terminar({ como: 'fallo', motivo: t.secuencias.noSePudoEnviar });
             return;
           }
         }
-        this.paso++;
+        this.cumplir();
       } else if (p.tipo === 'esperar') {
         this.esperarYSeguir(p.ms, true);
         return;
@@ -296,7 +370,7 @@ export class Corrida implements Tarea {
           return;
         }
         if (this.escucha.buscar(prueba)) {
-          this.paso++;
+          this.cumplir();
           continue;
         }
         this.prueba = prueba;
@@ -309,6 +383,43 @@ export class Corrida implements Tarea {
         return;
       }
     }
+  }
+
+  /**
+   * Si puede mandar ya el paso en que está; si no, sigue solo cuando le toca. Para pedir algo que espera
+   * respuesta se queda con el turno, y antes deja pasar un momento si otro mandó algo recién.
+   */
+  private puedeMandar(leToca: boolean): boolean {
+    const { reloj, turno } = this.entorno;
+    const pide = this.loQueSigue().some((p) => p.tipo === 'llega');
+    this.esperaTurno = !leToca && !turno.pedir(this.id, pide, () => void this.seguir(true));
+    if (this.esperaTurno) return false;
+    const falta = pide ? turno.falta(this.id, reloj.ahora()) : 0;
+    if (falta <= 0) return true;
+    this.esperaTurno = true;
+    this.cancelar = reloj.despues(falta, () => {
+      this.cancelar = null;
+      void this.seguir();
+    });
+    return false;
+  }
+
+  /** Ya mandó lo de este paso, o llegó lo que esperaba. Si después solo queda esperar un rato, suelta el turno. */
+  private cumplir(): void {
+    if (this.loQueSigue().every((p) => p.tipo === 'esperar')) {
+      this.entorno.turno.soltar(this.id, this.pasos[this.paso].tipo === 'llega');
+    }
+    this.paso++;
+  }
+
+  /**
+   * Los pasos que faltan en esta vuelta, hasta uno que espere sin límite: eso es algo que la placa dice cuando
+   * quiere, y con el turno tomado tendría a los demás en la fila sin saber hasta cuándo.
+   */
+  private loQueSigue(): Paso[] {
+    const faltan = this.pasos.slice(this.paso + 1);
+    const corte = faltan.findIndex((p) => p.tipo === 'llega' && p.limite === 0);
+    return corte < 0 ? faltan : faltan.slice(0, corte);
   }
 
   /** Espera y sigue; con `pasoCumplido` pasa al paso siguiente (si no, es la pausa entre vueltas). */
@@ -338,6 +449,7 @@ export class Corrida implements Tarea {
     this.prueba = null;
     this.cancelarEspera();
     this.escucha.vaciar();
+    this.entorno.turno.soltar(this.id);
     this.alTerminar?.(final);
   }
 }
@@ -345,7 +457,8 @@ export class Corrida implements Tarea {
 /**
  * Un comando que se manda cada tanto, a ritmo fijo: si el puerto todavía no terminó de mandar el
  * anterior (va lento, o el control de flujo lo frena), esa vez se saltea y se cuenta, en lugar de
- * amontonar envíos. Si se atrasa, no se pone al día de a ráfagas.
+ * amontonar envíos. Si se atrasa, no se pone al día de a ráfagas. Si una secuencia tiene el turno, hace
+ * fila: sale una vez cuando le toca, y el ritmo sigue desde ahí.
  */
 export class Repeticion implements Tarea {
   readonly id: string;
@@ -359,6 +472,8 @@ export class Repeticion implements Tarea {
   private readonly entorno: Entorno;
   private planeado = 0;
   private enVuelo = false;
+  /** Tiene algo para mandar y todavía no le toca. */
+  private esperaTurno = false;
   private cancelar: (() => void) | null = null;
 
   constructor(comando: { id: string; nombre: string }, bytes: Uint8Array, cada: number, entorno: Entorno) {
@@ -389,40 +504,54 @@ export class Repeticion implements Tarea {
   get detalle(): string {
     const repeticion = t.secuencias.repeticion;
     const partes = [repeticion.cada(duracion(this.cada)), repeticion.veces(this.enviados, entero(this.enviados))];
-    if (this.salteados) partes.push(repeticion.noSalieron(entero(this.salteados)));
+    if (this.salteados) partes.push(repeticion.noSalieron(this.salteados, entero(this.salteados)));
+    if (this.esperaTurno) partes.push(t.secuencias.esperaTurno);
     return partes.join(' · ');
   }
 
   textoFinal(final: Final): string {
     const repeticion = t.secuencias.repeticion;
     if (final.como === 'fallo') return repeticion.frenada(this.nombre, this.enviados, entero(this.enviados), final.motivo);
-    const salteados = this.salteados ? entero(this.salteados) : '';
-    return repeticion.parada(this.nombre, this.enviados, entero(this.enviados), salteados, final.como === 'parada' && final.motivo ? final.motivo : '');
+    const noSalieron = this.salteados ? repeticion.noSalieron(this.salteados, entero(this.salteados)) : '';
+    return repeticion.parada(this.nombre, this.enviados, entero(this.enviados), noSalieron, final.como === 'parada' && final.motivo ? final.motivo : '');
   }
 
   private tic = (): void => {
     this.cancelar = null;
     if (this.final) return;
+    this.esperaTurno = !this.entorno.turno.pedir(this.id, false, this.alTocarle);
+    if (!this.esperaTurno) this.mandar();
+  };
+
+  private alTocarle = (): void => {
+    this.esperaTurno = false;
+    this.planeado = this.entorno.reloj.ahora();
+    this.mandar();
+  };
+
+  private mandar(): void {
+    const { reloj, turno } = this.entorno;
     if (this.enVuelo) this.salteados++;
     else {
       this.enVuelo = true;
       this.enviados++;
-      void this.entorno.enviar(this.bytes).then((salio) => {
+      void turno.mandar(this.id, reloj, () => this.entorno.enviar(this.bytes)).then((salio) => {
         this.enVuelo = false;
         if (!salio) this.terminar({ como: 'fallo', motivo: t.secuencias.noSePudoEnviar });
       });
     }
-    const ahora = this.entorno.reloj.ahora();
+    const ahora = reloj.ahora();
     this.planeado += this.cada;
     if (this.planeado < ahora) this.planeado = ahora;
-    this.cancelar = this.entorno.reloj.despues(this.planeado - ahora, this.tic);
-  };
+    this.cancelar = reloj.despues(this.planeado - ahora, this.tic);
+  }
 
   private terminar(final: Final): void {
     if (this.final) return;
     this.final = final;
     this.cancelar?.();
     this.cancelar = null;
+    this.entorno.turno.soltar(this.id);
     this.alTerminar?.(final);
   }
 }

@@ -15,11 +15,11 @@ import { Grabador } from './grabador.ts';
 import { esTrama } from './modbus.ts';
 import { EstadoNmea } from './nmea.ts';
 import { ahora, hayWebSerial, Puerto, puertoEnUso, resumen, type Entradas, type Opciones, type Senales } from './puerto.ts';
-import { Registro } from './registro.ts';
+import { Registro, type Cuenta } from './registro.ts';
 import { Reglas, type Regla } from './reglas.ts';
 import { esperar, relojDelNavegador } from './reloj.ts';
 import { resetear, RESETS, type TipoReset } from './reset.ts';
-import { Corrida, Repeticion, type Entorno, type Secuencia, type Tarea } from './secuencias.ts';
+import { Corrida, Repeticion, Turno, type Entorno, type Secuencia, type Tarea } from './secuencias.ts';
 import { leerValores, Series } from './series.ts';
 import { corteDe, derechaDe, TRAMAS_INICIALES, type Tramas } from './tramas.ts';
 import { VistaConsola, type Hora } from './vista-consola.ts';
@@ -32,8 +32,8 @@ export interface AvisosMonitor {
   puerto(nombre: string, id: string): void;
   /** Un problema para mostrar al lado del estado; '' lo borra. */
   error(texto: string): void;
-  /** Si se pausó en una línea, `vistas` son las líneas hasta ella (contando las descartadas): lo demás es nuevo. */
-  seguimiento(siguiendo: boolean, vistas?: number): void;
+  /** Si se pausó en una línea, `vistas` es la cuenta hasta ella: lo de después, aunque ya estuviera, es nuevo. */
+  seguimiento(siguiendo: boolean, vistas?: Cuenta): void;
   entradas(entradas: Entradas | null): void;
   /** Lo que se está mandando solo: id del comando o de la secuencia, y cómo va. */
   tareas(enCurso: Record<string, string>): void;
@@ -111,6 +111,8 @@ export class Monitor {
 
   /** Comandos que se repiten y secuencias que están corriendo, por id. */
   private readonly tareas = new Map<string, Tarea>();
+  /** Los turnos de lo que se manda solo: nuevos con cada conexión. */
+  private turno = new Turno();
   /** El archivo que se está mandando (o el último que se mandó). */
   private archivo: EnvioArchivo | null = null;
   private eco = true;
@@ -211,6 +213,7 @@ export class Monitor {
     // Lo que se manda solo no sigue si se cierra el puerto (también al reabrirlo o si se va la placa)
     if (estado !== 'conectado') {
       this.pararTodo(t.monitor.motivos.seCerroElPuerto);
+      this.turno = new Turno();
       this.archivo?.cancelar(t.monitor.motivos.seCerroElPuerto);
     }
     this.avisos.estado(estado);
@@ -628,7 +631,7 @@ export class Monitor {
   }
 
   private entorno(): Entorno {
-    return { reloj: relojDelNavegador(), enviar: (bytes) => this.enviar(bytes, this.eco) };
+    return { reloj: relojDelNavegador(), turno: this.turno, enviar: (bytes) => this.enviar(bytes, this.eco) };
   }
 
   private empezarTarea(tarea: Tarea): void {
@@ -777,11 +780,6 @@ export class Monitor {
 
   seguir(): void {
     this.consola?.seguir();
-  }
-
-  /** Líneas guardadas desde el principio, contando las que ya se descartaron. */
-  get lineasTotales(): number {
-    return this.registro.n + this.registro.descartadas;
   }
 
   limpiar(): void {

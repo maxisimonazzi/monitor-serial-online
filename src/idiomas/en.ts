@@ -241,8 +241,8 @@ const en: Textos = {
       explicacion: {
         antes:
           'This is the demo, with five fake boards plugged in: an ESP32 that controls an oven, a GPS, a Modbus slave, a sensor that sends binary frames and a board that rewrites its line. Click ',
-        entre: ' and the first free one opens; with ',
-        despues: ' you open another.',
+        entre: ' and the first free one opens; the ',
+        despues: ' at the top opens another.',
       },
       aparte: 'What you change in the demo is saved separately and doesn’t touch your settings.',
       salir: 'Leave the demo',
@@ -455,7 +455,8 @@ const en: Textos = {
     hasta: 'up to',
     limitePaso: (n: number) => `Time limit for step ${n}, in milliseconds`,
     paso: 'Step',
-    ayudaLlega: '“Wait for” looks at what came in since the last send; with a limit of 0 it waits as long as it takes. If it doesn’t arrive in time, the sequence stops.',
+    ayudaLlega:
+      '“Wait for” looks at what came in since the last send; with a limit of 0 it waits as long as it takes. If it doesn’t arrive in time, the sequence stops. While it waits with a limit, anything else sent on its own queues up, so the replies don’t get mixed up.',
     vueltas: 'Loops',
     cuantasVueltas: 'How many loops it runs',
     sinFin: 'Forever',
@@ -536,9 +537,9 @@ const en: Textos = {
     noConozco: (comando: string) => `console: unknown command "${comando}"`,
     llegoBreak: (ms: string) => `uart: received a ${ms} ms break`,
     recibir: {
-      espero: (n: string) => `receive: waiting for ${n} bytes`,
-      llegaron: (n: string, segundos: string, crc: string) => `receive: got ${n} bytes in ${segundos} s, CRC-32 ${crc}`,
-      seCorto: (llegaron: string, faltan: string) => `receive: cut off after ${llegaron} bytes, ${faltan} missing`,
+      espero: (n: number) => `receive: waiting for ${n} ${n === 1 ? 'byte' : 'bytes'}`,
+      llegaron: (n: number, segundos: string, crc: string) => `receive: got ${n} ${n === 1 ? 'byte' : 'bytes'} in ${segundos} s, CRC-32 ${crc}`,
+      seCorto: (n: number, faltan: number) => `receive: cut off after ${n} ${n === 1 ? 'byte' : 'bytes'}, ${faltan} missing`,
       nada: 'receive: nothing arrived',
     },
     terminal: {
@@ -595,13 +596,14 @@ const en: Textos = {
       noLlego: (patron: string, tiempo: string) => `“${patron}” didn’t arrive within ${tiempo}`,
     },
     noSePudoEnviar: 'couldn’t send',
+    esperaTurno: 'waiting its turn',
     repeticion: {
       empieza: (nombre: string, tiempo: string) => `Sending “${nombre}” every ${tiempo}`,
       cada: (tiempo: string) => `every ${tiempo}`,
       veces: (n: number, cuantas: string) => (n === 1 ? 'sent once' : `sent ${cuantas} times`),
-      noSalieron: (cuantos: string) => `${cuantos} skipped`,
-      parada: (nombre: string, n: number, cuantas: string, salteados: string, motivo: string) =>
-        `Stopped “${nombre}” after sending it ${n === 1 ? 'once' : `${cuantas} times`}${salteados ? `; ${salteados} skipped because the port couldn’t keep up` : ''}${motivo ? ` (${motivo})` : ''}`,
+      noSalieron: (n: number, cuantos: string) => `${cuantos} skipped`,
+      parada: (nombre: string, n: number, cuantas: string, noSalieron: string, motivo: string) =>
+        `Stopped “${nombre}” after sending it ${n === 1 ? 'once' : `${cuantas} times`}${noSalieron ? `; ${noSalieron} because the port couldn’t keep up` : ''}${motivo ? ` (${motivo})` : ''}`,
       frenada: (nombre: string, n: number, cuantas: string, motivo: string) => `“${nombre}” stopped after sending it ${n === 1 ? 'once' : `${cuantas} times`}: ${motivo}`,
     },
   },
