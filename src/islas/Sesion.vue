@@ -1134,8 +1134,8 @@ onBeforeUnmount(() => {
             </div>
             <div v-else class="mensaje">
               <h2>{{ enDemo ? t.sesion.demo.titulo : t.sesion.inicio.conectaTuPlaca }}</h2>
-              <!-- «Otro puerto» es el botón de la cabecera (Monitor.vue): se nombra con su mismo texto -->
-              <p v-if="enDemo">{{ t.sesion.demo.explicacion.antes }}<b>{{ t.sesion.puerto.conectar }}</b>{{ t.sesion.demo.explicacion.entre }}<b>{{ t.app.otroPuerto }}</b>{{ t.sesion.demo.explicacion.despues }}</p>
+              <!-- El «+» es el botón de la cabecera que abre otro puerto (Monitor.vue) -->
+              <p v-if="enDemo">{{ t.sesion.demo.explicacion.antes }}<b>{{ t.sesion.puerto.conectar }}</b>{{ t.sesion.demo.explicacion.entre }}<b>+</b>{{ t.sesion.demo.explicacion.despues }}</p>
               <p v-else>{{ t.sesion.inicio.enchufala.antes }}<b>{{ t.sesion.puerto.conectar }}</b>{{ t.sesion.inicio.enchufala.despues }}</p>
               <button class="boton" type="button" :disabled="ocupado" @click="alternarConexion">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7V3M15 7V3M7 7h10v5a5 5 0 0 1-10 0V7ZM12 17v4" /></svg>

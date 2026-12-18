@@ -241,8 +241,8 @@ const en: Textos = {
       explicacion: {
         antes:
           'This is the demo, with five fake boards plugged in: an ESP32 that controls an oven, a GPS, a Modbus slave, a sensor that sends binary frames and a board that rewrites its line. Click ',
-        entre: ' and the first free one opens; with ',
-        despues: ' you open another.',
+        entre: ' and the first free one opens; the ',
+        despues: ' at the top opens another.',
       },
       aparte: 'What you change in the demo is saved separately and doesn’t touch your settings.',
       salir: 'Leave the demo',

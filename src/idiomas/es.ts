@@ -279,12 +279,15 @@ export default {
     // La pantalla de antes de conectar, en la demo (?simular)
     demo: {
       titulo: 'Probalo con una placa simulada',
-      /** Partido por los botones Conectar y Otro puerto, que van en negrita: antes Conectar entre Otro puerto despues */
+      /**
+       * Partido por los botones, que van en negrita: antes Conectar entre + despues. El de otro puerto se
+       * nombra por su ícono, porque en el celular y con varios puertos abiertos no tiene texto.
+       */
       explicacion: {
         antes:
           'Es la demo: hay cinco placas de mentira enchufadas, un ESP32 que controla un horno, un GPS, un esclavo Modbus, un sensor que manda tramas binarias y una placa que reescribe el renglón. Tocá ',
-        entre: ' y se abre la primera libre; con ',
-        despues: ' abrís otra.',
+        entre: ' y se abre la primera libre; con el ',
+        despues: ' de arriba abrís otra.',
       },
       aparte: 'Lo que cambies en la demo se guarda aparte y no toca tus ajustes.',
       salir: 'Salir de la demo',
