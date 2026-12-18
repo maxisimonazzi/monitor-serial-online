@@ -536,9 +536,9 @@ const en: Textos = {
     noConozco: (comando: string) => `console: unknown command "${comando}"`,
     llegoBreak: (ms: string) => `uart: received a ${ms} ms break`,
     recibir: {
-      espero: (n: string) => `receive: waiting for ${n} bytes`,
-      llegaron: (n: string, segundos: string, crc: string) => `receive: got ${n} bytes in ${segundos} s, CRC-32 ${crc}`,
-      seCorto: (llegaron: string, faltan: string) => `receive: cut off after ${llegaron} bytes, ${faltan} missing`,
+      espero: (n: number) => `receive: waiting for ${n} ${n === 1 ? 'byte' : 'bytes'}`,
+      llegaron: (n: number, segundos: string, crc: string) => `receive: got ${n} ${n === 1 ? 'byte' : 'bytes'} in ${segundos} s, CRC-32 ${crc}`,
+      seCorto: (n: number, faltan: number) => `receive: cut off after ${n} ${n === 1 ? 'byte' : 'bytes'}, ${faltan} missing`,
       nada: 'receive: nothing arrived',
     },
     terminal: {
@@ -599,9 +599,9 @@ const en: Textos = {
       empieza: (nombre: string, tiempo: string) => `Sending “${nombre}” every ${tiempo}`,
       cada: (tiempo: string) => `every ${tiempo}`,
       veces: (n: number, cuantas: string) => (n === 1 ? 'sent once' : `sent ${cuantas} times`),
-      noSalieron: (cuantos: string) => `${cuantos} skipped`,
-      parada: (nombre: string, n: number, cuantas: string, salteados: string, motivo: string) =>
-        `Stopped “${nombre}” after sending it ${n === 1 ? 'once' : `${cuantas} times`}${salteados ? `; ${salteados} skipped because the port couldn’t keep up` : ''}${motivo ? ` (${motivo})` : ''}`,
+      noSalieron: (n: number, cuantos: string) => `${cuantos} skipped`,
+      parada: (nombre: string, n: number, cuantas: string, noSalieron: string, motivo: string) =>
+        `Stopped “${nombre}” after sending it ${n === 1 ? 'once' : `${cuantas} times`}${noSalieron ? `; ${noSalieron} because the port couldn’t keep up` : ''}${motivo ? ` (${motivo})` : ''}`,
       frenada: (nombre: string, n: number, cuantas: string, motivo: string) => `“${nombre}” stopped after sending it ${n === 1 ? 'once' : `${cuantas} times`}: ${motivo}`,
     },
   },

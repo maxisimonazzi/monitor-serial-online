@@ -389,15 +389,15 @@ export class Repeticion implements Tarea {
   get detalle(): string {
     const repeticion = t.secuencias.repeticion;
     const partes = [repeticion.cada(duracion(this.cada)), repeticion.veces(this.enviados, entero(this.enviados))];
-    if (this.salteados) partes.push(repeticion.noSalieron(entero(this.salteados)));
+    if (this.salteados) partes.push(repeticion.noSalieron(this.salteados, entero(this.salteados)));
     return partes.join(' · ');
   }
 
   textoFinal(final: Final): string {
     const repeticion = t.secuencias.repeticion;
     if (final.como === 'fallo') return repeticion.frenada(this.nombre, this.enviados, entero(this.enviados), final.motivo);
-    const salteados = this.salteados ? entero(this.salteados) : '';
-    return repeticion.parada(this.nombre, this.enviados, entero(this.enviados), salteados, final.como === 'parada' && final.motivo ? final.motivo : '');
+    const noSalieron = this.salteados ? repeticion.noSalieron(this.salteados, entero(this.salteados)) : '';
+    return repeticion.parada(this.nombre, this.enviados, entero(this.enviados), noSalieron, final.como === 'parada' && final.motivo ? final.motivo : '');
   }
 
   private tic = (): void => {
