@@ -789,8 +789,10 @@ export class VistaConsola {
 
   private textoHora(k: number): string {
     if (this.hora === 'reloj') return this.compacta ? horaCorta(this.registro.t[k]) : horaReloj(this.registro.t[k]);
-    if (this.hora === 'delta') return k === 0 ? horaDelta(0) : horaDelta(this.registro.t[k] - this.registro.t[k - 1]);
-    return '';
+    if (this.hora !== 'delta') return '';
+    // Desde la anterior que se ve: filtrando, las del medio no están en pantalla
+    const antes = this.indice.anterior(k);
+    return horaDelta(antes < 0 ? 0 : this.registro.t[k] - this.registro.t[antes]);
   }
 
   /** Escribe solo lo que cambió: tocar el texto de la página es lo que más cuesta. */

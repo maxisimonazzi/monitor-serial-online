@@ -38,6 +38,12 @@ export class IndiceFilas {
     return this.acumuladas[Math.max(0, Math.min(linea, this.n))];
   }
 
+  /** La línea que se ve justo antes de esta, salteando las que ocupan cero filas (-1 si es la primera). */
+  anterior(linea: number): number {
+    const fila = this.inicio(linea);
+    return fila > 0 ? this.lineaDeFila(fila - 1) : -1;
+  }
+
   /** La línea que ocupa la fila: la última cuyo inicio es menor o igual a la fila. */
   lineaDeFila(fila: number): number {
     let bajo = 0;

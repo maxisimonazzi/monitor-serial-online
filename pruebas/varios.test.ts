@@ -27,6 +27,17 @@ test('índice de filas: ubica cada fila en su línea', () => {
   assert.equal(indice.lineaDeFila(12), 3);
 });
 
+test('índice de filas: la línea que se ve antes de otra, salteando las que no ocupan ninguna', () => {
+  const filas = [2, 0, 0, 1, 0, 3];
+  const indice = new IndiceFilas((k) => filas[k]);
+  indice.actualizar(0, 6);
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((k) => indice.anterior(k)), [-1, 0, 0, 0, 3, 3]);
+  // Si las primeras no se ven, la primera que se ve no tiene ninguna antes
+  filas[0] = 0;
+  indice.actualizar(0, 6);
+  assert.deepEqual([indice.anterior(3), indice.anterior(5)], [-1, 3]);
+});
+
 test('índice de filas: crece con muchas líneas', () => {
   const indice = new IndiceFilas(() => 2);
   indice.actualizar(0, 100_000);
