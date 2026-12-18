@@ -10,6 +10,7 @@ let historialCompartido: Historial | null = null;
 // una tecla) o, cortando en tramas Modbus, un pedido armado con sus campos. Tecla por tecla, en un
 // celular aparecen las teclas que su teclado no tiene (Esc, Tab, las flechas). El clip manda un archivo.
 import { computed, onMounted, ref, useId, watch } from 'vue';
+import { t } from '../idiomas/index.ts';
 import { guardar, leer, revisarHistorial, type ModoEnvio } from '../lib/ajustes.ts';
 import { bytesDeSuma, SUMAS, type Suma } from '../lib/crc.ts';
 import { FINES, FORMATOS, leerHex, prepararEnvio, textoHex, type Fin } from '../lib/envio.ts';
@@ -31,21 +32,21 @@ const uid = useId();
 
 const MODOS_BASE: { valor: ModoEnvio; texto: string; titulo: string }[] = [
   ...(Object.keys(FORMATOS) as (keyof typeof FORMATOS)[]).map((valor) => ({ valor, ...FORMATOS[valor] })),
-  { valor: 'teclas', texto: 'Teclas', titulo: 'Cada tecla va en el momento, como en una terminal: para el REPL de MicroPython y los menús que esperan una tecla' },
+  { valor: 'teclas', texto: t.barraEnvio.teclas, titulo: t.barraEnvio.ayudaTeclas },
 ];
-const MODO_MODBUS = { valor: 'modbus' as const, texto: 'Modbus', titulo: 'Arma un pedido Modbus RTU (03, 04, 06 o 16) con su CRC' };
+const MODO_MODBUS = { valor: 'modbus' as const, texto: t.barraEnvio.modbus, titulo: t.barraEnvio.ayudaModbus };
 const MODOS = computed(() => (props.hayModbus ? [MODO_MODBUS, ...MODOS_BASE] : MODOS_BASE));
 const OPCIONES_FIN = (Object.keys(FINES) as Fin[]).map((valor) => ({ valor, texto: FINES[valor].texto }));
 const OPCIONES_SUMA = (Object.keys(SUMAS) as Suma[]).map((valor) => ({ valor, ...SUMAS[valor] }));
 /** Las teclas que el teclado de un celular no tiene, para el modo Teclas. */
 // Las flechas van dibujadas: en la letra mono ← y → salen más chicas que ↑ y ↓
 const TECLAS_EXTRA = [
-  { tecla: 'Escape', texto: 'Esc' },
-  { tecla: 'Tab', texto: 'Tab' },
-  { tecla: 'ArrowLeft', nombre: 'Flecha a la izquierda', trazo: 'M19 12H5M11 6l-6 6 6 6' },
-  { tecla: 'ArrowUp', nombre: 'Flecha arriba', trazo: 'M12 19V5M6 11l6-6 6 6' },
-  { tecla: 'ArrowDown', nombre: 'Flecha abajo', trazo: 'M12 5v14M6 13l6 6 6-6' },
-  { tecla: 'ArrowRight', nombre: 'Flecha a la derecha', trazo: 'M5 12h14M13 6l6 6-6 6' },
+  { tecla: 'Escape', texto: t.barraEnvio.esc },
+  { tecla: 'Tab', texto: t.barraEnvio.tab },
+  { tecla: 'ArrowLeft', nombre: t.barraEnvio.flechaIzquierda, trazo: 'M19 12H5M11 6l-6 6 6 6' },
+  { tecla: 'ArrowUp', nombre: t.barraEnvio.flechaArriba, trazo: 'M12 19V5M6 11l6-6 6 6' },
+  { tecla: 'ArrowDown', nombre: t.barraEnvio.flechaAbajo, trazo: 'M12 5v14M6 13l6 6 6-6' },
+  { tecla: 'ArrowRight', nombre: t.barraEnvio.flechaDerecha, trazo: 'M5 12h14M13 6l6 6-6 6' },
 ];
 
 const mensaje = ref('');
@@ -70,11 +71,11 @@ const vistaSuma = computed(() => {
 });
 const ayuda = computed(() => {
   if (props.ocupado) return props.ocupado;
-  if (!props.conectado) return 'Conectá una placa para enviar';
-  if (teclas.value) return 'Cada tecla va directo a la placa   ·   Ctrl+C corta, Ctrl+D reinicia';
-  if (modo.value === 'hex') return 'Bytes en hex, por ejemplo 01 03 00 00 00 0A';
-  if (modo.value === 'escapes') return 'Escribí y Enter   ·   \\r \\n \\t \\xFF se mandan como bytes';
-  return 'Escribí y Enter   ·   ↑ ↓ lo que mandaste antes';
+  if (!props.conectado) return t.barraEnvio.conectaParaEnviar;
+  if (teclas.value) return t.barraEnvio.ayudaCampoTeclas;
+  if (modo.value === 'hex') return t.barraEnvio.ayudaCampoHex;
+  if (modo.value === 'escapes') return t.barraEnvio.ayudaCampoEscapes;
+  return t.barraEnvio.ayudaCampoTexto;
 });
 
 onMounted(() => {
@@ -159,17 +160,17 @@ defineExpose({ enfocar: () => campo.value?.focus() });
 <template>
   <form class="envio" :class="{ teclas }" @submit.prevent="enviarMensaje">
     <div class="campo-envio">
-      <select v-model="modo" aria-label="Cómo se manda" :title="MODOS.find((m) => m.valor === modo)?.titulo">
+      <select v-model="modo" :aria-label="t.barraEnvio.comoSeManda" :title="MODOS.find((m) => m.valor === modo)?.titulo">
         <option v-for="m in MODOS" :key="m.valor" :value="m.valor">{{ m.texto }}</option>
       </select>
       <CamposModbus v-if="modbus" v-model="pedido" :desactivado="!conectado">
         <span v-if="problema" class="trama mal" role="alert">{{ problema }}</span>
-        <span v-else-if="'bytes' in armado" class="trama" :title="`La trama que se manda: ${textoHex(armado.bytes)}. Los dos últimos bytes son el CRC.`">
+        <span v-else-if="'bytes' in armado" class="trama" :title="t.barraEnvio.tramaModbus(textoHex(armado.bytes))">
           <span class="cuerpo">{{ textoHex(armado.bytes.subarray(0, -2)) }}</span>
           <span class="crc">{{ textoHex(armado.bytes.subarray(-2)) }}</span>
         </span>
       </CamposModbus>
-      <label v-if="!modbus" class="solo-lector" :for="`${uid}-mensaje`">Mensaje para enviar</label>
+      <label v-if="!modbus" class="solo-lector" :for="`${uid}-mensaje`">{{ t.barraEnvio.mensaje }}</label>
       <input
         v-if="!modbus"
         :id="`${uid}-mensaje`"
@@ -183,7 +184,7 @@ defineExpose({ enfocar: () => campo.value?.focus() });
         :class="{ mono: modo !== 'texto' }"
         :disabled="!conectado"
         :placeholder="ayuda"
-        :title="teclas ? 'Cada tecla va a la placa, también Tab y Esc. Shift+Tab sale del campo.' : undefined"
+        :title="teclas ? t.barraEnvio.tituloCampoTeclas : undefined"
         :aria-invalid="!!problema"
         :aria-describedby="problema ? `${uid}-problema` : undefined"
         @keydown="tecla"
@@ -191,54 +192,54 @@ defineExpose({ enfocar: () => campo.value?.focus() });
         @paste="pegar"
       />
       <span v-if="problema && !modbus" :id="`${uid}-problema`" class="problema" role="alert">{{ problema }}</span>
-      <span v-else-if="vistaSuma" class="extra" :title="`${SUMAS[suma].texto} de lo escrito: va al final`">{{ vistaSuma }}</span>
+      <span v-else-if="vistaSuma" class="extra" :title="t.barraEnvio.sumaDeLoEscrito(SUMAS[suma].texto)">{{ vistaSuma }}</span>
     </div>
     <template v-if="modo === 'hex'">
-      <label class="rotulo" :for="`${uid}-suma`">Suma</label>
+      <label class="rotulo" :for="`${uid}-suma`">{{ t.barraEnvio.suma }}</label>
       <select :id="`${uid}-suma`" v-model="suma" class="suma" :title="SUMAS[suma].titulo">
         <option v-for="o in OPCIONES_SUMA" :key="o.valor" :value="o.valor">{{ o.texto }}</option>
       </select>
     </template>
     <template v-else-if="!modbus">
-      <span class="rotulo">Fin</span>
-      <Segmentos v-model="fin" :opciones="OPCIONES_FIN" :etiqueta="teclas ? 'Lo que manda Enter' : 'Fin de línea'" />
+      <span class="rotulo">{{ t.barraEnvio.fin }}</span>
+      <Segmentos v-model="fin" :opciones="OPCIONES_FIN" :etiqueta="teclas ? t.barraEnvio.loQueMandaEnter : t.barraEnvio.finDeLinea" />
     </template>
     <template v-if="!teclas">
-      <Interruptor v-model="eco" texto="Eco" titulo="Mostrar en la consola lo que mandás. Apagalo si la placa ya lo repite." />
+      <Interruptor v-model="eco" :texto="t.barraEnvio.eco" :titulo="t.barraEnvio.ayudaEco" />
       <button
         class="boton boton-sec archivo solo-ancho"
         type="button"
         :disabled="!conectado"
-        aria-label="Mandar un archivo"
-        title="Manda un archivo a la placa, en pedazos (también lo podés soltar sobre la consola)"
+        :aria-label="t.barraEnvio.mandarArchivo"
+        :title="t.barraEnvio.ayudaMandarArchivo"
         @click="emit('archivo')"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L14 7" /></svg>
       </button>
       <button class="boton" type="submit" :disabled="!conectado || !!problema">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
-        Enviar
+        {{ t.barraEnvio.enviar }}
       </button>
     </template>
     <template v-else>
       <!-- Apretarlas no le saca el foco al campo: el teclado del celular no se cierra -->
-      <div class="teclas-extra" role="group" aria-label="Teclas que el teclado del celular no tiene">
+      <div class="teclas-extra" role="group" :aria-label="t.barraEnvio.teclasExtra">
         <button
-          v-for="t in TECLAS_EXTRA"
-          :key="t.tecla"
+          v-for="extra in TECLAS_EXTRA"
+          :key="extra.tecla"
           class="boton boton-sec"
           type="button"
           :disabled="!conectado"
-          :aria-label="t.nombre"
+          :aria-label="extra.nombre"
           @mousedown.prevent
-          @click="mandarTecla(t.tecla)"
+          @click="mandarTecla(extra.tecla)"
         >
-          <svg v-if="t.trazo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="t.trazo" /></svg>
-          <template v-else>{{ t.texto }}</template>
+          <svg v-if="extra.trazo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="extra.trazo" /></svg>
+          <template v-else>{{ extra.texto }}</template>
         </button>
       </div>
-      <button class="boton boton-sec" type="button" :disabled="!conectado" title="Manda Ctrl+C: corta lo que está corriendo" @mousedown.prevent @click="control(3)">Ctrl+C</button>
-      <button class="boton boton-sec" type="button" :disabled="!conectado" title="Manda Ctrl+D: en MicroPython, reinicia" @mousedown.prevent @click="control(4)">Ctrl+D</button>
+      <button class="boton boton-sec" type="button" :disabled="!conectado" :title="t.barraEnvio.ayudaCtrlC" @mousedown.prevent @click="control(3)">{{ t.barraEnvio.ctrlC }}</button>
+      <button class="boton boton-sec" type="button" :disabled="!conectado" :title="t.barraEnvio.ayudaCtrlD" @mousedown.prevent @click="control(4)">{{ t.barraEnvio.ctrlD }}</button>
     </template>
   </form>
 </template>

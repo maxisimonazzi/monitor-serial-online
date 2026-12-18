@@ -11,6 +11,8 @@
   [![License](https://img.shields.io/badge/-MIT_LICENSE-yellow.svg?style=for-the-badge)](LICENSE)
 </div>
 
+<p align="center">Español · <a href="README.en.md">English</a></p>
+
 Monitor y terminal serie que corre en el navegador. Se conecta por USB a una placa (Arduino, ESP32, Raspberry Pi Pico) o a cualquier adaptador USB-serie, muestra lo que llega y le manda texto, bytes o archivos. Usa la API Web Serial: no hay que instalar nada y los datos no salen de la computadora.
 
 Está pensado para trabajar con microcontroladores: sigue el ritmo a 921600 baudios sin trabarse, entiende tramas binarias, Modbus RTU y NMEA, maneja varios puertos a la vez y se instala como app para usarlo sin internet.
@@ -26,11 +28,11 @@ Está pensado para trabajar con microcontroladores: sigue el ritmo a 921600 baud
 | **Protocolos** | Corta lo que llega por silencio o por largo fijo y lee los bytes como enteros o float32. Decodifica Modbus RTU y arma los pedidos con su CRC. En NMEA revisa el checksum y muestra la hora, la posición y la velocidad del GPS. |
 | **Puertos y placas** | Hasta 6 puertos a la vez, cada uno en su pestaña. DTR, RTS y break a mano, reset de Arduino y ESP32 de un clic, perfiles con la configuración de cada placa y reconexión sola cuando la placa se reinicia o se vuelve a enchufar. |
 | **Archivos** | Exporta a `.txt` con la hora de cada línea (también todos los puertos juntos, ordenados por hora), graba en un archivo mientras llega, baja el gráfico en CSV o PNG y manda archivos en pedazos, con su CRC-32. |
-| **App** | Se instala desde el navegador y anda sin internet. En pantallas chicas la consola se reacomoda, y en las táctiles el modo Teclas suma Esc, Tab y las flechas. |
+| **App** | Se instala desde el navegador y anda sin internet. Está en castellano y en inglés, y abre en el idioma del navegador. En pantallas chicas la consola se reacomoda, y en las táctiles el modo Teclas suma Esc, Tab y las flechas. |
 
 ## Cómo usarlo
 
-Abrí https://monitorserial.maxisimonazzi.com.ar en un navegador con Web Serial, como Chrome o Edge en la computadora. Tocá **Conectar** y elegí el puerto de la placa en la lista que muestra el navegador.
+Abrí https://monitorserial.maxisimonazzi.com.ar en un navegador con Web Serial, como Chrome o Edge en la computadora. Tocá **Conectar** y elegí el puerto de la placa en la lista que muestra el navegador. La versión en inglés está en https://monitorserial.maxisimonazzi.com.ar/en/, y el idioma se cambia arriba a la derecha.
 
 Para probarlo sin placa está la demo, https://monitorserial.maxisimonazzi.com.ar/?simular, que cambia el puerto serie por placas simuladas y anda también en navegadores sin Web Serial.
 
@@ -42,6 +44,7 @@ npm run dev
 ```
 
 - **Sin placa:** con `?simular` en la dirección, como `http://localhost:4321/?simular`, el puerto se cambia por placas simuladas. La primera es un ESP32 que controla un horno y contesta algunos comandos; con `?simular=modbus` va primero un esclavo Modbus RTU, con `?simular=gps` un GPS, con `?simular=binario` un sensor que manda tramas binarias y con `?simular=terminal` una placa que reescribe el renglón con CR. Todas quedan enchufadas a la vez, para probar varios puertos. Con `?simular=rapido` manda unos 90 kB/s, para probar la carga. Lo que se cambia en la demo se guarda aparte de los ajustes de siempre.
+- **Idiomas:** los textos están en `src/idiomas/`, un archivo por idioma. Para sumar uno se copia `en.ts` con el código del idioma, se traducen sus textos y se lo agrega en `IDIOMAS`, en `src/idiomas/index.ts`. Su página (`/código/`) se arma sola.
 - **Para publicarlo:** `npm run build` deja el sitio estático en `dist/`. Con `BASE_PATH=/carpeta` se compila para una subcarpeta.
 - **Con Docker:** copiá `.env.example` a `.env` y corré `docker compose up -d --build`. El sitio queda en `http://127.0.0.1:8084`, servido por nginx. Fuera de `localhost` Web Serial pide HTTPS, así que para usarlo desde otra máquina hace falta un proxy con HTTPS adelante.
 
@@ -53,7 +56,7 @@ Desde la raíz del repositorio:
 npm test
 ```
 
-Corre las pruebas del núcleo con el `node --test` de Node, sin dependencias. Comparan las sumas de control con los valores de sus especificaciones y revisan Modbus RTU, NMEA, el corte en líneas y en tramas, los escapes de la terminal, el envío en hex y lo que se exporta. No tocan el navegador ni el puerto: lo que se ve en pantalla se prueba con la placa simulada.
+Corre las pruebas del núcleo con el `node --test` de Node, sin dependencias. Comparan las sumas de control con los valores de sus especificaciones y revisan Modbus RTU, NMEA, el corte en líneas y en tramas, los escapes de la terminal, el envío en hex, lo que se exporta y qué hace el monitor cuando se corta la lectura, con un puerto de mentira. No tocan el navegador ni un puerto de verdad: lo que se ve en pantalla se prueba con la placa simulada.
 
 ## Atribuciones
 

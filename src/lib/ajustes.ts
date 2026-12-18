@@ -1,6 +1,7 @@
 // Lo que el monitor recuerda entre visitas, en el almacenamiento del navegador (no sale de tu compu).
 // Todo lo que se lee se revisa: si algo vino roto o de una versión vieja, se usa el valor de siempre.
 
+import { t } from '../idiomas/index.ts';
 import { OPCIONES_ARCHIVO, PAUSAS, PEDAZOS, type OpcionesArchivo } from './archivo.ts';
 import { SUMAS, type Suma } from './crc.ts';
 import type { Fin, Formato } from './envio.ts';
@@ -106,21 +107,22 @@ export interface Sesiones {
   activa: number;
 }
 
+// Los ejemplos salen en el idioma de la página: sus textos son getters, y quien los usa se lleva una copia
 export const COMANDOS_DE_EJEMPLO: Comando[] = [
-  { id: 'ejemplo-1', nombre: 'Prueba AT', texto: 'AT', fin: 'crlf', formato: 'texto', suma: 'ninguna', cada: 0 },
-  { id: 'ejemplo-2', nombre: 'Ayuda', texto: 'help', fin: 'lf', formato: 'texto', suma: 'ninguna', cada: 0 },
-  { id: 'ejemplo-3', nombre: 'Leer 10 registros (Modbus)', texto: '01 03 00 00 00 0A', fin: 'nada', formato: 'hex', suma: 'crc16-modbus', cada: 0 },
+  { id: 'ejemplo-1', get nombre() { return t.ajustes.comandos.pruebaAt; }, texto: 'AT', fin: 'crlf', formato: 'texto', suma: 'ninguna', cada: 0 },
+  { id: 'ejemplo-2', get nombre() { return t.ajustes.comandos.ayuda; }, texto: 'help', fin: 'lf', formato: 'texto', suma: 'ninguna', cada: 0 },
+  { id: 'ejemplo-3', get nombre() { return t.ajustes.comandos.leerRegistros; }, texto: '01 03 00 00 00 0A', fin: 'nada', formato: 'hex', suma: 'crc16-modbus', cada: 0 },
 ];
 
 export const SECUENCIAS_DE_EJEMPLO: Secuencia[] = [
   {
     id: 'secuencia-1',
-    nombre: 'Conectar al WiFi (ESP-AT)',
+    get nombre() { return t.ajustes.secuencia.nombre; },
     vueltas: 1,
     pasos: [
       { tipo: 'enviar', texto: 'AT', formato: 'texto', fin: 'crlf', suma: 'ninguna' },
       { tipo: 'llega', patron: 'OK', limite: 1000 },
-      { tipo: 'enviar', texto: 'AT+CWJAP="mi-red","mi-clave"', formato: 'texto', fin: 'crlf', suma: 'ninguna' },
+      { tipo: 'enviar', get texto() { return `AT+CWJAP="${t.ajustes.secuencia.red}","${t.ajustes.secuencia.clave}"`; }, formato: 'texto', fin: 'crlf', suma: 'ninguna' },
       { tipo: 'llega', patron: 'WIFI GOT IP', limite: 15000 },
       { tipo: 'llega', patron: 'OK', limite: 2000 },
     ],

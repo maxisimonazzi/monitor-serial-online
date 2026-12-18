@@ -13,6 +13,7 @@
 // línea (la hora) o con la M, y se guardan contando las líneas descartadas, así no se corren cuando se
 // descarta lo viejo.
 
+import { t } from '../idiomas/index.ts';
 import type { Busqueda } from './busqueda.ts';
 import { filaBin, filaHex, horaCorta, horaDelta, horaReloj, momentoDeHora, posicionHex } from './formato.ts';
 import { IndiceFilas } from './indice-filas.ts';
@@ -771,7 +772,7 @@ export class VistaConsola {
     const bits = this.modo === 'bin' ? filaBin(bytes) : null;
     const { hex, ascii } = bits ? { hex: bits.bits, ascii: bits.ascii } : filaHex(bytes, this.porFila, this.conPosicion);
     const posicion =
-      tipo === RX ? posicionHex(reg.rxDescartados + reg.inicio[k] + j * this.porFila) : j === 0 ? 'enviado' : '';
+      tipo === RX ? posicionHex(reg.rxDescartados + reg.inicio[k] + j * this.porFila) : j === 0 ? t.vistaConsola.enviado : '';
     let derecha = ascii;
     let completo = '';
     if (l.derecha) {
@@ -843,7 +844,7 @@ export class VistaConsola {
         el.append(s);
         return s;
       });
-      partes[0].title = 'Tocá la hora para marcar la línea y volver a ella después';
+      partes[0].title = t.vistaConsola.ayudaHora;
       this.capa.append(el);
       this.filas.push({ el, k: -1, partes, valores: ['', '', '', '', '', ''], titulo: '' });
     }

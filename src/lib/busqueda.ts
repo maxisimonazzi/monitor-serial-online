@@ -8,6 +8,7 @@
 // Con el CR que vuelve al principio, se busca en lo que se ve: en cada renglón, lo que quedó escrito; las
 // líneas que se pisaron no cuentan.
 
+import { t } from '../idiomas/index.ts';
 import { expresionDe } from './reglas.ts';
 import { CR_SOLO, type Registro } from './registro.ts';
 
@@ -30,21 +31,21 @@ export function compilarBusqueda(texto: string, distinguir: boolean): Buscador |
       re = new RegExp(expresion.fuente, banderas);
       todas = new RegExp(expresion.fuente, `${banderas}g`);
     } catch (e) {
-      return { error: `La expresión no es válida (${(e as Error).message})` };
+      return { error: t.busqueda.expresionNoValida((e as Error).message) };
     }
     return {
-      prueba: (t) => re.test(t),
-      posiciones: (t) => {
+      prueba: (linea) => re.test(linea),
+      posiciones: (linea) => {
         const r: number[] = [];
         // Las que no tienen largo (como /x*/) no se pueden resaltar
-        for (const m of t.matchAll(todas)) if (m[0].length) r.push(m.index, m.index + m[0].length);
+        for (const m of linea.matchAll(todas)) if (m[0].length) r.push(m.index, m.index + m[0].length);
         return r;
       },
     };
   }
-  if (distinguir) return { prueba: (t) => t.includes(texto), posiciones: (t) => posiciones(t, texto, true) };
+  if (distinguir) return { prueba: (linea) => linea.includes(texto), posiciones: (linea) => posiciones(linea, texto, true) };
   const buscado = texto.toLowerCase();
-  return { prueba: (t) => t.toLowerCase().includes(buscado), posiciones: (t) => posiciones(t, buscado) };
+  return { prueba: (linea) => linea.toLowerCase().includes(buscado), posiciones: (linea) => posiciones(linea, buscado) };
 }
 
 export class Busqueda {

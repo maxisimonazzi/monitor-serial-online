@@ -4,6 +4,7 @@
 // quede a salvo aunque se cierre la pestaña de golpe, cada tanto se cierra el archivo y se vuelve a
 // abrir para seguir al final. Con archivos grandes eso cuesta más, así que se hace más espaciado.
 
+import { t } from '../idiomas/index.ts';
 import { lineaParaExportar } from './exportar.ts';
 import { CORTADA, CR_SOLO, type Registro } from './registro.ts';
 
@@ -49,7 +50,7 @@ export class Grabador {
     try {
       archivo = await window.showSaveFilePicker!({
         suggestedName: nombreSugerido,
-        types: [{ description: 'Texto', accept: { 'text/plain': ['.txt', '.log'] } }],
+        types: [{ description: t.grabador.tipoTexto, accept: { 'text/plain': ['.txt', '.log'] } }],
       });
     } catch {
       return false; // cerró el selector sin elegir
@@ -87,7 +88,7 @@ export class Grabador {
   alLimpiar(): void {
     if (!this.activo) return;
     this.juntar(true);
-    this.pendiente += `${this.mitad ? '\n' : ''}• Se limpió la consola\n`;
+    this.pendiente += `${this.mitad ? '\n' : ''}• ${t.grabador.seLimpio}\n`;
     this.mitad = false;
     this.siguiente = 0;
   }
@@ -103,7 +104,7 @@ export class Grabador {
     let desde = this.siguiente - reg.descartadas;
     let texto = '';
     if (desde < 0) {
-      texto += `${this.mitad ? '\n' : ''}• (se perdieron ${-desde} líneas: llegaron más rápido de lo que se grababan)\n`;
+      texto += `${this.mitad ? '\n' : ''}• ${t.grabador.lineasPerdidas(-desde, String(-desde))}\n`;
       desde = 0;
     }
     // Solo líneas terminadas: la que sigue llegando, y una cortada que todavía no tiene su continuación, esperan.
@@ -168,6 +169,6 @@ export class Grabador {
     clearInterval(this.reloj);
     void this.escritor?.close().catch(() => {});
     this.cerrado();
-    this.alFallar?.(`Se cortó la grabación (${(e as Error)?.message ?? 'error desconocido'})`);
+    this.alFallar?.(t.grabador.seCorto((e as Error)?.message ?? t.grabador.errorDesconocido));
   }
 }

@@ -3,6 +3,7 @@
 // de NMEA) y los LEDs.
 // Vue maneja los botones; lo que pasa muchas veces por segundo se hace acá, sin pasar por Vue.
 
+import { t } from '../idiomas/index.ts';
 import { describirPuerto } from './adaptadores.ts';
 import { EnvioArchivo, PEDAZOS, textoCrc, type OpcionesArchivo } from './archivo.ts';
 import type { Vista } from './ajustes.ts';
@@ -40,11 +41,20 @@ export interface AvisosMonitor {
   marcadores(): void;
 }
 
+// Por el nombre del error en Web Serial. Son getters: el texto se lee al usarlo, ya con el idioma puesto.
 const ERRORES_DE_LINEA: Record<string, string> = {
-  ParityError: 'Error de paridad: revisá que la paridad sea la misma que en la placa',
-  FramingError: 'Error de trama: revisá la velocidad y los bits',
-  BufferOverrunError: 'Se perdieron datos: llegaron más rápido de lo que se podían leer',
-  BreakError: 'La placa mandó una señal de break',
+  get ParityError() {
+    return t.monitor.erroresDeLinea.paridad;
+  },
+  get FramingError() {
+    return t.monitor.erroresDeLinea.trama;
+  },
+  get BufferOverrunError() {
+    return t.monitor.erroresDeLinea.desborde;
+  },
+  get BreakError() {
+    return t.monitor.erroresDeLinea.breakRecibido;
+  },
 };
 
 /** Una regla que contesta más de esto por segundo se frena: seguro se está contestando a sí misma. */
@@ -52,12 +62,10 @@ const RESPUESTAS_POR_SEGUNDO = 5;
 
 function mensajeDeApertura(e: unknown): string {
   const nombre = (e as DOMException)?.name;
-  if (nombre === 'EnUsoError') return 'Ese puerto ya está abierto en otra pestaña del monitor';
-  if (nombre === 'InvalidStateError') return 'El puerto ya está abierto en esta página';
-  if (nombre === 'NetworkError' || nombre === 'NotReadableError') {
-    return 'No se pudo abrir el puerto: puede que lo esté usando otro programa (el IDE de Arduino, otra pestaña)';
-  }
-  return `No se pudo abrir el puerto (${(e as Error)?.message ?? nombre ?? 'error desconocido'})`;
+  if (nombre === 'EnUsoError') return t.monitor.enOtraPestana;
+  if (nombre === 'InvalidStateError') return t.monitor.yaAbierto;
+  if (nombre === 'NetworkError' || nombre === 'NotReadableError') return t.monitor.usadoPorOtro;
+  return t.monitor.noSeAbrio((e as Error)?.message ?? nombre ?? t.monitor.errorDesconocido);
 }
 
 export class Monitor {
@@ -124,17 +132,17 @@ export class Monitor {
     this.puerto = new Puerto({
       datos: (bytes, t) => this.alRecibir(bytes, t),
       errorLinea: (nombre) => this.alErrorDeLinea(nombre),
-      perdido: (detalle) => this.alPerder(detalle),
+      perdido: (detalle, esperar) => this.alPerder(detalle, esperar),
     });
-    this.registro.alCompletar = (t, texto) => {
+    this.registro.alCompletar = (cuando, texto) => {
       const valores = leerValores(texto);
-      if (valores) this.series.agregar(t, valores);
+      if (valores) this.series.agregar(cuando, valores);
       for (const regla of this.reglas.disparadas(texto)) {
         this.disparos.push(regla);
         // El aviso de la pausa va ya, justo debajo de la línea que la disparó. Al terminar el pedazo
         // cortaría la línea que esté llegando, y las cortadas no se revisan con las reglas.
         if (regla.pausar && this.avisoPausa < 0 && this.consola?.estaSiguiendo) {
-          this.avisoPausa = this.registro.agregarAviso(`Pausa por la regla «${regla.patron}»`, t) + this.registro.descartadas;
+          this.avisoPausa = this.registro.agregarAviso(t.monitor.pausaPorRegla(regla.patron), cuando) + this.registro.descartadas;
         }
       }
       if (this.tramas.modo === 'nmea') this.nmea.agregar(texto);
@@ -172,7 +180,7 @@ export class Monitor {
   }
 
   destruir(): void {
-    this.archivo?.cancelar('se cerró la pestaña');
+    this.archivo?.cancelar(t.monitor.motivos.seCerroLaPestana);
     for (const t of this.tareas.values()) {
       t.alTerminar = null;
       t.parar();
@@ -202,8 +210,8 @@ export class Monitor {
     this.estado = estado;
     // Lo que se manda solo no sigue si se cierra el puerto (también al reabrirlo o si se va la placa)
     if (estado !== 'conectado') {
-      this.pararTodo('se cerró el puerto');
-      this.archivo?.cancelar('se cerró el puerto');
+      this.pararTodo(t.monitor.motivos.seCerroElPuerto);
+      this.archivo?.cancelar(t.monitor.motivos.seCerroElPuerto);
     }
     this.avisos.estado(estado);
   }
@@ -217,20 +225,26 @@ export class Monitor {
       try {
         port = await this.puerto.elegir();
       } catch (e) {
-        this.avisos.error(`No se pudo pedir el puerto (${(e as Error).message})`);
+        this.avisos.error(t.monitor.noSePidio((e as Error).message));
         return;
       }
       if (!port) return;
       if (this.estado === 'esperando') this.terminarEspera();
-      await this.abrir(port, op, senales, 'Conectado');
+      await this.abrir(port, op, senales, t.monitor.conectado);
     });
   }
 
   /**
-   * Abre el puerto. Con `silencioso` (al probar si volvió la placa), mientras prueba y si falla no
-   * cambia el estado ni anota nada: se sigue esperando.
+   * Abre el puerto y lo anota con `aviso` (conectado, reabierto, reconectado). Con `silencioso` (al probar
+   * si volvió la placa), mientras prueba y si falla no cambia el estado ni anota nada: se sigue esperando.
    */
-  private async abrir(port: SerialPort, op: Opciones, senales: Senales, que: string, silencioso = false): Promise<boolean> {
+  private async abrir(
+    port: SerialPort,
+    op: Opciones,
+    senales: Senales,
+    aviso: (puerto: string, opciones: string) => string,
+    silencioso = false,
+  ): Promise<boolean> {
     if (!silencioso) this.ponerEstado('abriendo');
     this.avisos.error('');
     try {
@@ -246,7 +260,7 @@ export class Monitor {
     }
     const { nombre, id } = describirPuerto(this.puerto.info());
     this.avisos.puerto(nombre, id);
-    this.registro.agregarAviso(`${que} a ${nombre}${id ? ` (${id})` : ''} · ${resumen(op)}`, ahora());
+    this.registro.agregarAviso(aviso(id ? `${nombre} (${id})` : nombre, resumen(op)), ahora());
     this.pedirDibujo();
     this.ponerEstado('conectado');
     this.puerto.empezarLectura();
@@ -264,7 +278,7 @@ export class Monitor {
       this.ponerEstado('cerrando');
       this.pararSondeo();
       await this.puerto.cerrar();
-      this.registro.agregarAviso('Puerto cerrado', ahora());
+      this.registro.agregarAviso(t.monitor.puertoCerrado, ahora());
       this.pedirDibujo();
       this.ponerEstado('desconectado');
     });
@@ -280,7 +294,7 @@ export class Monitor {
       this.ponerEstado('abriendo');
       this.pararSondeo();
       await this.puerto.cerrar();
-      await this.abrir(port, op, senales, 'Reabierto');
+      await this.abrir(port, op, senales, t.monitor.reabierto);
     });
   }
 
@@ -290,19 +304,19 @@ export class Monitor {
     try {
       await this.puerto.senales(s);
     } catch {
-      this.avisos.error('El adaptador no dejó cambiar DTR o RTS');
+      this.avisos.error(t.monitor.noCambioSenales);
     }
   }
 
   resetear(tipo: TipoReset, actuales: Senales): Promise<void> {
     return this.enFila(async () => {
       if (this.estado !== 'conectado') return;
-      this.registro.agregarAviso(`Reset (${RESETS[tipo].nombre})`, ahora());
+      this.registro.agregarAviso(t.monitor.reset(RESETS[tipo].nombre), ahora());
       this.pedirDibujo();
       try {
         await resetear(tipo, this.puerto, actuales);
       } catch {
-        this.avisos.error('El adaptador no dejó mover DTR o RTS para el reset');
+        this.avisos.error(t.monitor.noReseteo);
       }
     });
   }
@@ -310,12 +324,13 @@ export class Monitor {
   /** Mantiene la línea en break `ms` milisegundos (lo usan algunos bootloaders y la consola de Linux). */
   async mandarBreak(ms: number): Promise<void> {
     if (this.estado !== 'conectado') return;
-    this.registro.agregarAviso(`Break de ${ms} ms`, ahora());
+    // Los milisegundos van como siempre, sin separar los miles (1000 ms)
+    this.registro.agregarAviso(t.monitor.breakDe(String(ms)), ahora());
     this.pedirDibujo();
     try {
       await this.puerto.mandarBreak(ms, (x) => esperar(relojDelNavegador(), x));
     } catch {
-      this.avisos.error('El adaptador no dejó mandar el break');
+      this.avisos.error(t.monitor.noMandoBreak);
     }
   }
 
@@ -331,7 +346,7 @@ export class Monitor {
       await this.puerto.escribir(bytes);
       return true;
     } catch (e) {
-      this.registro.agregarAviso(`No se pudo enviar (${(e as Error).message})`, ahora(), true);
+      this.registro.agregarAviso(t.monitor.noSeEnvio((e as Error).message), ahora(), true);
       this.pedirDibujo();
       return false;
     }
@@ -368,16 +383,17 @@ export class Monitor {
    */
   async enviarArchivo(nombre: string, datos: Uint8Array, opciones: OpcionesArchivo): Promise<void> {
     if (this.estado !== 'conectado' || this.mandandoArchivo || datos.length === 0) return;
-    this.pararTodo('se empezó a mandar un archivo');
+    this.pararTodo(t.monitor.motivos.seEmpezoUnArchivo);
     const envio = new EnvioArchivo(nombre, datos, opciones);
     this.archivo = envio;
-    const como = opciones.pedazo === 'linea' ? 'línea por línea' : `en pedazos de ${PEDAZOS.find((p) => p.valor === opciones.pedazo)?.texto}`;
-    const pausa = opciones.pausa ? `, ${duracion(opciones.pausa)} entre uno y otro` : '';
-    this.registro.agregarAviso(`Mandando «${nombre}» (${tamano(datos.length)}) ${como}${pausa}`, ahora());
+    // El tamaño de cada pedazo como en el selector (1 kB), o null si va línea por línea
+    const pedazo = opciones.pedazo === 'linea' ? null : (PEDAZOS.find((p) => p.valor === opciones.pedazo)?.texto ?? '');
+    const pausa = opciones.pausa ? duracion(opciones.pausa) : '';
+    this.registro.agregarAviso(t.monitor.mandandoArchivo(nombre, tamano(datos.length), pedazo, pausa), ahora());
     this.pedirDibujo();
     await envio.mandar(
       async (bytes) => {
-        if (this.estado !== 'conectado') throw new Error('se cerró el puerto');
+        if (this.estado !== 'conectado') throw new Error(t.monitor.motivos.seCerroElPuerto);
         await this.puerto.escribir(bytes);
         this.registro.contarTx(bytes.length);
         this.encenderLed('tx');
@@ -385,14 +401,16 @@ export class Monitor {
       (ms) => esperar(relojDelNavegador(), ms),
       ahora,
     );
-    const salieron = `salieron ${tamano(envio.enviados)} de ${tamano(envio.total)}`;
+    const enviados = tamano(envio.enviados);
+    const total = tamano(envio.total);
     if (envio.fase === 'listo') {
       const segundos = duracion(envio.fin - envio.inicio);
       const velocidad = tamano(Math.round(envio.velocidad(envio.fin)));
-      this.registro.agregarAviso(`Listo: «${nombre}», ${entero(envio.total)} bytes en ${segundos} (${velocidad}/s) · CRC-32 ${textoCrc(envio.crc)}`, ahora());
+      const listo = t.monitor.archivoListo(nombre, envio.total, entero(envio.total), segundos, velocidad, textoCrc(envio.crc));
+      this.registro.agregarAviso(listo, ahora());
     } else if (envio.fase === 'cancelado') {
-      this.registro.agregarAviso(`Se cortó «${nombre}»${envio.motivo ? ` (${envio.motivo})` : ''}: ${salieron}`, ahora(), !!envio.motivo);
-    } else this.registro.agregarAviso(`No se pudo terminar «${nombre}» (${envio.motivo}): ${salieron}`, ahora(), true);
+      this.registro.agregarAviso(t.monitor.archivoCortado(nombre, envio.motivo, enviados, total), ahora(), !!envio.motivo);
+    } else this.registro.agregarAviso(t.monitor.archivoFallo(nombre, envio.motivo, enviados, total), ahora(), true);
     this.pedirDibujo();
   }
 
@@ -429,7 +447,7 @@ export class Monitor {
   dejarDeEsperar(): void {
     if (this.estado !== 'esperando') return;
     this.terminarEspera();
-    this.registro.agregarAviso('Ya no se espera a la placa', ahora());
+    this.registro.agregarAviso(t.monitor.yaNoSeEspera, ahora());
     this.pedirDibujo();
     this.ponerEstado('desconectado');
   }
@@ -458,7 +476,7 @@ export class Monitor {
       await this.enFila(async () => {
         if (this.estado !== 'esperando' || !this.opciones) return;
         // Si todavía no se deja abrir (recién enchufada, o la tiene otro programa), se sigue esperando
-        if (await this.abrir(port, this.opciones, this.senalesActuales, 'Volvió la placa. Reconectado', true)) this.terminarEspera();
+        if (await this.abrir(port, this.opciones, this.senalesActuales, t.monitor.reconectado, true)) this.terminarEspera();
       });
     } catch {
       // se vuelve a probar en el próximo intento
@@ -518,18 +536,19 @@ export class Monitor {
   private alErrorDeLinea(nombre: string): void {
     this.registro.contarError();
     // Con la velocidad equivocada llegan errores en cada byte: se anota uno por segundo de cada tipo
-    const t = ahora();
-    if (nombre === this.ultimoErrorLinea.nombre && t - this.ultimoErrorLinea.t < 1000) return;
-    this.ultimoErrorLinea = { nombre, t };
-    this.registro.agregarAviso(ERRORES_DE_LINEA[nombre] ?? `Error en la línea (${nombre})`, t, true);
+    const cuando = ahora();
+    if (nombre === this.ultimoErrorLinea.nombre && cuando - this.ultimoErrorLinea.t < 1000) return;
+    this.ultimoErrorLinea = { nombre, t: cuando };
+    this.registro.agregarAviso(ERRORES_DE_LINEA[nombre] ?? t.monitor.erroresDeLinea.otro(nombre), cuando, true);
     this.pedirDibujo();
   }
 
-  private alPerder(detalle: string): void {
+  private alPerder(detalle: string, esperar: boolean): void {
     this.pararSondeo();
     const info = this.puerto.info();
-    const vuelve = this.reconectar && info?.usbVendorId !== undefined && this.opciones !== null;
-    this.registro.agregarAviso(vuelve ? `${detalle}. Esperando que vuelva…` : detalle, ahora(), true);
+    // Si el navegador cortó la lectura con la placa enchufada, al reabrir pasaría lo mismo: no se espera
+    const vuelve = esperar && this.reconectar && info?.usbVendorId !== undefined && this.opciones !== null;
+    this.registro.agregarAviso(vuelve ? t.monitor.esperandoQueVuelva(detalle) : detalle, ahora(), true);
     this.pedirDibujo();
     if (vuelve) {
       this.esperar(info!);
@@ -549,19 +568,20 @@ export class Monitor {
   private atenderDisparos(): void {
     const lista = this.disparos;
     this.disparos = [];
-    const t = ahora();
+    const cuando = ahora();
     for (const regla of lista) {
       if (!regla.responder || this.estado !== 'conectado') continue;
       // Si contesta sin parar (la placa repite lo que le mandamos), se frena y se avisa una vez
-      const recientes = (this.respuestas.get(regla.id) ?? []).filter((x) => t - x < 1000);
+      const recientes = (this.respuestas.get(regla.id) ?? []).filter((x) => cuando - x < 1000);
       if (recientes.length >= RESPUESTAS_POR_SEGUNDO) {
-        if (t - (this.frenadas.get(regla.id) ?? 0) > 10_000) {
-          this.frenadas.set(regla.id, t);
-          this.registro.agregarAviso(`La regla «${regla.patron}» se frenó: contestaba más de ${RESPUESTAS_POR_SEGUNDO} veces por segundo`, t, true);
+        if (cuando - (this.frenadas.get(regla.id) ?? 0) > 10_000) {
+          this.frenadas.set(regla.id, cuando);
+          const aviso = t.monitor.reglaFrenada(regla.patron, RESPUESTAS_POR_SEGUNDO, entero(RESPUESTAS_POR_SEGUNDO));
+          this.registro.agregarAviso(aviso, cuando, true);
         }
         continue;
       }
-      recientes.push(t);
+      recientes.push(cuando);
       this.respuestas.set(regla.id, recientes);
       const envio = prepararEnvio(regla.responder, regla.fin, regla.formato);
       if (envio.bytes) void this.enviar(envio.bytes);
@@ -781,7 +801,7 @@ export class Monitor {
   // ---------- Archivos ----------
 
   exportar(hora: Hora): void {
-    bajarArchivo(nombreArchivo('monitor-serie', 'txt'), textoParaExportar(this.registro, hora, this.tramas.modo === 'terminal'));
+    bajarArchivo(nombreArchivo(t.monitor.archivoTexto, 'txt'), textoParaExportar(this.registro, hora, this.tramas.modo === 'terminal'));
   }
 
   /** Devuelve false si no hay números para exportar. */
@@ -789,7 +809,7 @@ export class Monitor {
     const csv = csvDeSeries(this.registro);
     if (!csv) return false;
     // La marca BOM hace que Excel lea bien los acentos
-    bajarArchivo(nombreArchivo('monitor-serie-datos', 'csv'), `﻿${csv}`, 'text/csv;charset=utf-8');
+    bajarArchivo(nombreArchivo(t.monitor.archivoDatos, 'csv'), `﻿${csv}`, 'text/csv;charset=utf-8');
     return true;
   }
 
@@ -797,18 +817,18 @@ export class Monitor {
     if (!this.lienzo) return;
     this.grafico?.dibujar(this.pausadoEn || ahora());
     const imagen = await imagenDelGrafico(this.lienzo, series);
-    if (imagen) bajarArchivo(nombreArchivo('monitor-serie-grafico', 'png'), imagen);
+    if (imagen) bajarArchivo(nombreArchivo(t.monitor.archivoGrafico, 'png'), imagen);
   }
 
   /** Empieza a grabar en un archivo lo que ya está en la consola y todo lo que llegue. */
   async grabar(): Promise<void> {
     const info = this.estado === 'conectado' ? describirPuerto(this.puerto.info()) : null;
-    const fecha = new Date().toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
-    const partes = [`Monitor serie · ${fecha}`];
+    const fecha = new Date().toLocaleString(t.idioma.codigo, { dateStyle: 'short', timeStyle: 'short' });
+    const partes = [t.monitor.encabezadoGrabacion(fecha)];
     if (info) partes.push(info.nombre);
     if (this.opciones) partes.push(resumen(this.opciones));
-    if (await this.grabador.empezar(nombreArchivo('monitor-serie', 'txt'), `• ${partes.join(' · ')}`)) {
-      this.registro.agregarAviso(`Grabando en ${this.grabador.nombre}`, ahora());
+    if (await this.grabador.empezar(nombreArchivo(t.monitor.archivoTexto, 'txt'), `• ${partes.join(' · ')}`)) {
+      this.registro.agregarAviso(t.monitor.grabandoEn(this.grabador.nombre), ahora());
       this.pedirDibujo();
     }
   }
@@ -816,7 +836,7 @@ export class Monitor {
   async pararGrabacion(): Promise<void> {
     if (!this.grabador.activo) return;
     const nombre = this.grabador.nombre;
-    this.registro.agregarAviso(`Se dejó de grabar en ${nombre}`, ahora());
+    this.registro.agregarAviso(t.monitor.dejoDeGrabar(nombre), ahora());
     await this.grabador.parar();
     this.pedirDibujo();
   }

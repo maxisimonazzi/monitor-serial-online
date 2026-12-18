@@ -4,6 +4,7 @@
 // (comandos, secuencias, reglas y perfiles) y se guarda cómo quedaron las pestañas. Con un solo puerto
 // no hay pestañas: solo el botón para abrir otro.
 import { computed, nextTick, onMounted, provide, ref, toRaw, watch } from 'vue';
+import { CLAVE_IDIOMA, carpetaDe, IDIOMAS, LISTA_IDIOMAS, ponerIdioma, t, type Idioma } from '../idiomas/index.ts';
 import {
   AJUSTES_INICIALES,
   COMANDOS_DE_EJEMPLO,
@@ -28,6 +29,10 @@ import type { Secuencia } from '../lib/secuencias.ts';
 import { COMUN, monitores, sesionesGuardadas, type SesionVista } from './comun.ts';
 import Sesion from './Sesion.vue';
 
+const props = defineProps<{ idioma: Idioma }>();
+// Antes que nada: todo lo que se arme desde acá (también al compilar la página) sale en este idioma
+ponerIdioma(props.idioma);
+
 const comandos = ref<Comando[]>(COMANDOS_DE_EJEMPLO.map((c) => ({ ...c })));
 const secuencias = ref<Secuencia[]>(structuredClone(SECUENCIAS_DE_EJEMPLO));
 const reglas = ref<Regla[]>(REGLAS_DE_EJEMPLO.map((r) => ({ ...r })));
@@ -44,23 +49,14 @@ const activa = ref(sesiones.value[0].clave);
 const varias = computed(() => sesiones.value.length > 1);
 const algunaConDatos = computed(() => sesiones.value.some((s) => s.hayDatos));
 
-const ESTADOS: Record<SesionVista['estado'], string> = {
-  'sin-soporte': 'sin acceso al puerto serie',
-  desconectado: 'desconectado',
-  abriendo: 'abriendo',
-  conectado: 'conectado',
-  cerrando: 'cerrando',
-  esperando: 'esperando la placa',
-};
-
 /** Lo que dice la pestaña: el perfil que se cargó, o el adaptador. */
 function nombreDe(s: SesionVista): string {
-  return perfiles.value.find((p) => p.id === s.perfil)?.nombre || s.puerto || 'Sin puerto';
+  return perfiles.value.find((p) => p.id === s.perfil)?.nombre || s.puerto || t.app.sinPuerto;
 }
 
 function tituloDe(s: SesionVista, i: number): string {
-  const nuevas = s.nuevas && s.clave !== activa.value ? ` · ${entero(s.nuevas)} ${s.nuevas === 1 ? 'línea nueva' : 'líneas nuevas'}` : '';
-  return `P${i + 1}: ${nombreDe(s)}, ${ESTADOS[s.estado]} · ${resumen(s.ajustes.opciones)}${nuevas}. Supr la cierra.`;
+  const nuevas = s.nuevas && s.clave !== activa.value ? t.app.lineasNuevas(s.nuevas, entero(s.nuevas)) : '';
+  return t.app.pestana(t.app.ref(i + 1), nombreDe(s), t.app.estados[s.estado], resumen(s.ajustes.opciones), nuevas);
 }
 
 function elegir(clave: number, enfocar = false): void {
@@ -99,7 +95,7 @@ function cerrar(clave: number): void {
   const i = sesiones.value.findIndex((s) => s.clave === clave);
   const s = sesiones.value[i];
   const abierta = s.estado === 'conectado' || s.estado === 'esperando';
-  if ((s.hayDatos || abierta) && !confirm(`¿Cerrar P${i + 1}? ${abierta ? 'Se desconecta el puerto y se pierde' : 'Se pierde'} lo que hay en su consola.`)) return;
+  if ((s.hayDatos || abierta) && !confirm(t.app.confirmarCerrar(t.app.ref(i + 1), abierta))) return;
   // Si el foco estaba en la tira, que no se pierda con la pestaña que se va
   const teniaFoco = !!document.activeElement?.closest('.pestanas-puertos');
   sesiones.value.splice(i, 1);
@@ -138,9 +134,34 @@ function exportarTodo(): void {
     if (!m?.registro.n) return [];
     const perfil = perfiles.value.find((p) => p.id === s.perfil)?.nombre;
     const detalle = [perfil, s.puerto, resumen(s.ajustes.opciones)].filter(Boolean).join(' · ');
-    return [{ ref: `P${i + 1}`, detalle, reg: m.registro, terminal: s.ajustes.tramas.modo === 'terminal' }];
+    return [{ ref: t.app.ref(i + 1), detalle, reg: m.registro, terminal: s.ajustes.tramas.modo === 'terminal' }];
   });
-  if (fuentes.length) bajarArchivo(nombreArchivo('monitor-serie-todos', 'txt'), textoJuntos(fuentes));
+  if (fuentes.length) bajarArchivo(nombreArchivo(t.app.archivoTodos, 'txt'), textoJuntos(fuentes));
+}
+
+/** Los demás idiomas, cada uno con su página. */
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+const otrosIdiomas = LISTA_IDIOMAS.filter((i) => i !== props.idioma).map((i) => ({
+  idioma: i,
+  codigo: IDIOMAS[i].idioma.codigo,
+  nombre: IDIOMAS[i].idioma.nombre,
+  href: base + carpetaDe(i),
+}));
+
+/**
+ * Cambiar el idioma es ir a su página: se recarga todo. Queda guardado, así la próxima vez abre en ese
+ * idioma, y se lleva lo que diga la dirección (?simular sigue en la demo).
+ */
+function irAIdioma(destino: (typeof otrosIdiomas)[number], e: MouseEvent): void {
+  e.preventDefault();
+  const enUso = sesiones.value.some((s) => s.hayDatos || s.estado === 'conectado' || s.estado === 'esperando');
+  if (enUso && !confirm(t.app.confirmarIdioma)) return;
+  try {
+    localStorage.setItem(CLAVE_IDIOMA, destino.idioma);
+  } catch {
+    // Sin almacenamiento igual cambia, solo que no se recuerda
+  }
+  location.assign(destino.href + location.search + location.hash);
 }
 
 onMounted(() => {
@@ -202,12 +223,12 @@ onMounted(() => {
           </g>
           <circle cx="11" cy="11" r="1.2" fill="currentColor" fill-opacity="0.6"></circle>
         </svg>
-        <h1 class="nombre">Monitor serie</h1>
+        <h1 class="nombre">{{ t.pagina.titulo }}</h1>
         <span class="ref" aria-hidden="true">U1</span>
       </div>
-      <p v-if="!varias" class="bajada">Mirá lo que dice tu placa por el puerto serie. Todo pasa en tu navegador.</p>
+      <p v-if="!varias" class="bajada">{{ t.app.bajada }}</p>
 
-      <div v-else class="pestanas-puertos" role="tablist" aria-label="Puertos" @keydown="teclaPestanas">
+      <div v-else class="pestanas-puertos" role="tablist" :aria-label="t.app.puertos" @keydown="teclaPestanas">
         <div v-for="(s, i) in sesiones" :key="s.clave" class="pestana-puerto" role="presentation">
           <button
             :id="`pestana-${s.clave}`"
@@ -220,12 +241,12 @@ onMounted(() => {
             @click="elegir(s.clave)"
           >
             <span class="led" :class="{ on: s.estado === 'conectado', parpadea: s.estado === 'esperando' || s.estado === 'abriendo' }" aria-hidden="true"></span>
-            <span class="ref">P{{ i + 1 }}</span>
+            <span class="ref">{{ t.app.ref(i + 1) }}</span>
             <span class="nombre">{{ nombreDe(s) }}</span>
             <span v-if="s.nuevas && s.clave !== activa" class="nuevas">+{{ contador(s.nuevas) }}</span>
           </button>
           <!-- Con el teclado se cierra con Supr: este botón es para el mouse -->
-          <button class="cerrar" type="button" tabindex="-1" aria-hidden="true" :title="`Cerrar P${i + 1}`" @click="cerrar(s.clave)">
+          <button class="cerrar" type="button" tabindex="-1" aria-hidden="true" :title="t.app.cerrarPestana(t.app.ref(i + 1))" @click="cerrar(s.clave)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17" /></svg>
           </button>
         </div>
@@ -235,25 +256,43 @@ onMounted(() => {
         class="boton boton-sec boton-chico otro-puerto"
         type="button"
         :disabled="sesiones.length >= MAXIMO_SESIONES"
-        :aria-label="varias ? 'Abrir otro puerto' : undefined"
-        :title="sesiones.length >= MAXIMO_SESIONES ? `Hasta ${MAXIMO_SESIONES} puertos a la vez` : 'Abre otro puerto en otra pestaña, con su consola y sus ajustes'"
+        :aria-label="varias ? t.app.abrirOtroPuerto : t.app.otroPuerto"
+        :title="sesiones.length >= MAXIMO_SESIONES ? t.app.hastaPuertos(MAXIMO_SESIONES) : t.app.ayudaOtroPuerto"
         @click="agregar"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-        <span v-if="!varias">Otro puerto</span>
+        <!-- En el celular queda solo el +, así entran el título y el idioma -->
+        <span v-if="!varias" class="solo-ancho">{{ t.app.otroPuerto }}</span>
       </button>
       <button
         v-if="varias"
         class="boton boton-sec boton-chico exportar-todo"
         type="button"
         :disabled="!algunaConDatos"
-        aria-label="Exportar todo"
-        title="Baja lo de todos los puertos en un solo .txt, ordenado por hora y con el puerto en cada renglón"
+        :aria-label="t.app.exportarTodo"
+        :title="t.app.ayudaExportarTodo"
         @click="exportarTodo"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
-        <span class="solo-ancho">Exportar todo</span>
+        <span class="solo-ancho">{{ t.app.exportarTodo }}</span>
       </button>
+      <!-- Un enlace por idioma (los buscadores también los siguen): cambiarlo recarga la página -->
+      <nav class="idiomas" :aria-label="t.app.idioma">
+        <a
+          v-for="o in otrosIdiomas"
+          :key="o.idioma"
+          class="boton boton-sec boton-chico"
+          :href="o.href"
+          :hreflang="o.codigo"
+          :lang="o.codigo"
+          :aria-label="o.nombre"
+          @click="irAIdioma(o, $event)"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z" /></svg>
+          <!-- En el celular (y en la tablet con varios puertos) queda solo el globo, como los otros botones -->
+          <span class="nombre-idioma solo-ancho">{{ o.nombre }}</span>
+        </a>
+      </nav>
     </header>
 
     <div class="sesiones">

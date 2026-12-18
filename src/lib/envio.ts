@@ -1,15 +1,17 @@
 // Lo que se manda: el texto con su fin de línea, en hex (con su suma de control) o con escapes, y el
 // historial para recorrerlo con ↑ y ↓.
 
+import { t } from '../idiomas/index.ts';
 import { conSuma, type Suma } from './crc.ts';
 
 export type Fin = 'nada' | 'lf' | 'cr' | 'crlf';
 
+// Los nombres salen del diccionario cada vez que se leen (siguen al idioma)
 export const FINES: Record<Fin, { texto: string; bytes: string }> = {
-  nada: { texto: 'Nada', bytes: '' },
-  lf: { texto: 'LF', bytes: '\n' },
-  cr: { texto: 'CR', bytes: '\r' },
-  crlf: { texto: 'CRLF', bytes: '\r\n' },
+  nada: { get texto() { return t.envio.fines.nada; }, bytes: '' },
+  lf: { get texto() { return t.envio.fines.lf; }, bytes: '\n' },
+  cr: { get texto() { return t.envio.fines.cr; }, bytes: '\r' },
+  crlf: { get texto() { return t.envio.fines.crlf; }, bytes: '\r\n' },
 };
 
 /**
@@ -18,10 +20,16 @@ export const FINES: Record<Fin, { texto: string; bytes: string }> = {
  */
 export type Formato = 'texto' | 'escapes' | 'hex';
 
+/** El nombre y la ayuda de un formato, del diccionario (se leen al usarlos). */
+const textosDe = (f: Formato) => ({
+  get texto() { return t.envio.formatos[f].texto; },
+  get titulo() { return t.envio.formatos[f].titulo; },
+});
+
 export const FORMATOS: Record<Formato, { texto: string; titulo: string }> = {
-  texto: { texto: 'Texto', titulo: 'Se manda tal cual lo escribís, en UTF-8' },
-  escapes: { texto: 'Escapes', titulo: '\\n, \\r, \\t, \\0, \\e y \\xFF se mandan como el byte que nombran; \\\\ para una barra' },
-  hex: { texto: 'Hex', titulo: 'Bytes en hexadecimal: 48 6F 6C 61, 486F6C61 o 0x48,0x6F. No se agrega el fin de línea.' },
+  texto: textosDe('texto'),
+  escapes: textosDe('escapes'),
+  hex: textosDe('hex'),
 };
 
 export type Envio = { bytes: Uint8Array; error?: undefined } | { bytes?: undefined; error: string };
@@ -56,9 +64,9 @@ export function leerHex(texto: string): Uint8Array | string {
   for (const crudo of texto.split(/[\s,;:\-]+/)) {
     if (!crudo) continue;
     const pedazo = crudo.replace(/^0x/i, '');
-    if (!/^[0-9a-f]+$/i.test(pedazo)) return `«${crudo}» no es un número hexadecimal`;
+    if (!/^[0-9a-f]+$/i.test(pedazo)) return t.envio.noEsHex(crudo);
     if (pedazo.length % 2 === 1) {
-      if (pedazo.length > 1) return `«${crudo}» tiene una cantidad impar de dígitos`;
+      if (pedazo.length > 1) return t.envio.hexImpar(crudo);
       bytes.push(Number.parseInt(pedazo, 16));
       continue;
     }

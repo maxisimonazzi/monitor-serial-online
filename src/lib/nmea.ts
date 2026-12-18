@@ -4,6 +4,8 @@
 // vez) y qué es (GGA la posición, RMC lo mínimo recomendado), y termina con * y el XOR de lo de adentro,
 // en hex. Acá se revisa ese checksum, se ubica el tipo para resaltarlo y se leen GGA y RMC para la tabla.
 
+import { formatoNumero, t } from '../idiomas/index.ts';
+
 export interface Sentencia {
   /** Dónde termina la dirección ($GPGGA), para resaltarla. */
   finDireccion: number;
@@ -122,19 +124,13 @@ export function leerRmc(c: string[]): Rmc {
   };
 }
 
-const CALIDADES: Record<number, string> = {
-  0: 'Sin posición',
-  1: 'GPS',
-  2: 'Diferencial',
-  3: 'PPS',
-  4: 'RTK',
-  5: 'RTK flotante',
-  6: 'Estimada',
-  7: 'Manual',
-  8: 'Simulada',
-};
+/** El nombre de la calidad de la posición (0 sin posición, 1 GPS…), o su número si no se conoce. */
+function calidad(n: number): string {
+  return (t.nmea.calidades as Record<number, string | undefined>)[n] ?? String(n);
+}
 
-const decimales = (n: number) => new Intl.NumberFormat('es-AR', { minimumFractionDigits: n, maximumFractionDigits: n, useGrouping: false });
+// Un formato por cantidad de decimales, que sigue al idioma (48,11730 o 48.11730)
+const decimales = (n: number) => formatoNumero({ minimumFractionDigits: n, maximumFractionDigits: n, useGrouping: false });
 const d1 = decimales(1);
 const d5 = decimales(5);
 
@@ -144,31 +140,37 @@ export function textoGga(g: Gga): Record<'hora' | 'lat' | 'lon' | 'fix' | 'satel
     hora: g.hora || '–',
     lat: latitud(g.lat),
     lon: longitud(g.lon),
-    fix: Number.isFinite(g.calidad) ? (CALIDADES[g.calidad] ?? String(g.calidad)) : '–',
+    fix: Number.isFinite(g.calidad) ? calidad(g.calidad) : '–',
     satelites: Number.isFinite(g.satelites) ? String(g.satelites) : '–',
-    hdop: Number.isFinite(g.hdop) ? d1.format(g.hdop) : '–',
-    altura: Number.isFinite(g.altura) ? `${d1.format(g.altura)} m` : '–',
+    hdop: Number.isFinite(g.hdop) ? d1(g.hdop) : '–',
+    altura: Number.isFinite(g.altura) ? `${d1(g.altura)} m` : '–',
   };
 }
 
 export function textoRmc(r: Rmc): Record<'hora' | 'fecha' | 'lat' | 'lon' | 'fix' | 'velocidad' | 'rumbo', string> {
   return {
     hora: r.hora || '–',
-    fecha: r.fecha || '–',
+    fecha: r.fecha ? fecha(r.fecha) : '–',
     lat: latitud(r.lat),
     lon: longitud(r.lon),
-    fix: r.valida ? 'Válida' : 'Todavía no',
-    velocidad: Number.isFinite(r.velocidad) ? `${d1.format(r.velocidad * 1.852)} km/h` : '–',
-    rumbo: Number.isFinite(r.rumbo) ? `${d1.format(r.rumbo)}°` : '–',
+    fix: r.valida ? t.nmea.valida : t.nmea.todaviaNo,
+    velocidad: Number.isFinite(r.velocidad) ? `${d1(r.velocidad * 1.852)} km/h` : '–',
+    rumbo: Number.isFinite(r.rumbo) ? `${d1(r.rumbo)}°` : '–',
   };
 }
 
+/** La fecha de la RMC (dd/mm/aaaa) como se escribe en el idioma: en inglés va primero el mes. */
+function fecha(ddmmaaaa: string): string {
+  const [dia, mes, anio] = ddmmaaaa.split('/');
+  return t.nmea.fecha(dia, mes, anio);
+}
+
 function latitud(v: number): string {
-  return Number.isFinite(v) ? `${d5.format(Math.abs(v))}° ${v < 0 ? 'S' : 'N'}` : '–';
+  return Number.isFinite(v) ? t.nmea.latitud(d5(Math.abs(v)), v < 0) : '–';
 }
 
 function longitud(v: number): string {
-  return Number.isFinite(v) ? `${d5.format(Math.abs(v))}° ${v < 0 ? 'O' : 'E'}` : '–';
+  return Number.isFinite(v) ? t.nmea.longitud(d5(Math.abs(v)), v < 0) : '–';
 }
 
 /** Lo último que dijo el GPS y cuántas sentencias llegaron bien y mal. */

@@ -129,6 +129,10 @@ button, input, select { font: inherit; color: inherit; }
 .otro-puerto svg, .exportar-todo svg { width: 16px; height: 16px; }
 .monitor:not(.varias) .otro-puerto { margin-left: auto; }
 .monitor.varias .exportar-todo { margin-left: auto; }
+/* El enlace a la página en el otro idioma, al final de la cabecera */
+.idiomas { display: flex; gap: 8px; }
+.idiomas .boton { text-decoration: none; }
+.idiomas svg { width: 16px; height: 16px; }
 
 /* ---------- Barra del puerto ---------- */
 .puerto {
@@ -771,9 +775,13 @@ button, input, select { font: inherit; color: inherit; }
   .lateral { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); grid-template-rows: none; align-items: start; min-height: auto; }
   .comandos .lista { max-height: 320px; }
   .separador { display: none; }
+  /* Con varios puertos las pestañas necesitan el lugar: el idioma queda solo con el globo */
+  .monitor.varias .nombre-idioma { display: none; }
 }
 @media (min-width: 641px) {
   .solo-angosto { display: none !important; }
+  /* La marca no se achica: con varios puertos, si falta lugar, se corre la tira de pestañas */
+  .marca { flex-shrink: 0; }
 }
 /* Un celular: la barra de la consola deja la vista y buscar (lo demás va en "⋯") y la letra achica */
 @media (max-width: 640px) {
@@ -784,7 +792,7 @@ button, input, select { font: inherit; color: inherit; }
   .monitor.varias .pestanas-puertos { order: 5; flex: 1 0 100%; min-height: 44px; margin-left: -12px; margin-right: -12px; padding-left: 4px; }
   .monitor.varias .otro-puerto { margin-left: auto; }
   .monitor.varias .exportar-todo { margin-left: 0; }
-  .cabecera { padding: 0 12px; }
+  .cabecera { padding: 0 12px; gap: 10px; }
   /* El archivo que sale: la barra y Cancelar arriba, lo que va saliendo abajo */
   .barra-archivo progress { flex: 1 1 120px; }
   .barra-archivo .archivo-estado { order: 3; flex-basis: 100%; }
@@ -800,6 +808,10 @@ button, input, select { font: inherit; color: inherit; }
   .f.mk::before, .f:has(> .h:hover, > .d:hover)::before { left: 1px; width: 5px; }
   .envio { flex-wrap: wrap; }
   .campo-envio { flex-basis: 100%; }
+}
+/* En los celulares más angostos, con varios puertos, la U1 deja lugar para los botones de la cabecera */
+@media (max-width: 400px) {
+  .monitor.varias .marca .ref { display: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .led.parpadea { animation: parpadeo 900ms steps(2, jump-none) infinite; }

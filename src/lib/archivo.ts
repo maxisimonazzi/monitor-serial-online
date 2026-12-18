@@ -3,6 +3,7 @@
 // espera y el envío también) y un archivo grande no se amontona en la memoria del navegador.
 // Lo que se manda no se muestra en la consola: se cuenta en TX y se avisa al empezar y al terminar.
 
+import { t } from '../idiomas/index.ts';
 import { crc32 } from './crc.ts';
 
 /** De a cuántos bytes se manda, o línea por línea (cada pedazo termina en su \n). */
@@ -14,12 +15,13 @@ export interface OpcionesArchivo {
   pausa: number;
 }
 
+// Los textos son getters: se leen al usarlos, ya con el idioma puesto (los tamaños son unidades y van igual)
 export const PEDAZOS: { valor: Pedazo; texto: string; titulo: string }[] = [
-  { valor: 64, texto: '64 B', titulo: 'De a 64 bytes: para placas con poco buffer' },
-  { valor: 256, texto: '256 B', titulo: 'De a 256 bytes' },
-  { valor: 1024, texto: '1 kB', titulo: 'De a 1024 bytes' },
-  { valor: 4096, texto: '4 kB', titulo: 'De a 4096 bytes: lo más rápido' },
-  { valor: 'linea', texto: 'Por línea', titulo: 'Cada línea por separado, con su fin de línea (para G-code o archivos de configuración)' },
+  { valor: 64, texto: '64 B', get titulo() { return t.archivo.ayuda64; } },
+  { valor: 256, texto: '256 B', get titulo() { return t.archivo.ayuda256; } },
+  { valor: 1024, texto: '1 kB', get titulo() { return t.archivo.ayuda1024; } },
+  { valor: 4096, texto: '4 kB', get titulo() { return t.archivo.ayuda4096; } },
+  { valor: 'linea', get texto() { return t.archivo.porLinea; }, get titulo() { return t.archivo.ayudaPorLinea; } },
 ];
 
 export const PAUSAS = [0, 1, 5, 10, 20, 50, 100, 200, 500, 1000];

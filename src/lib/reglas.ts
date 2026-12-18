@@ -3,16 +3,20 @@
 //
 // El patrón es texto (sin distinguir mayúsculas), o una expresión regular si va entre barras: /E \(\d+\)/.
 
+import { t } from '../idiomas/index.ts';
 import type { Fin, Formato } from './envio.ts';
 
-/** Los colores con que una regla pinta la línea, con su número en la paleta de la consola (c1 a c16). */
+/**
+ * Los colores con que una regla pinta la línea, con su número en la paleta de la consola (c1 a c16).
+ * El nombre sale del diccionario cada vez que se lee (sigue al idioma).
+ */
 export const COLORES_REGLA = {
-  rojo: { nombre: 'Rojo', numero: 2 },
-  amarillo: { nombre: 'Amarillo', numero: 4 },
-  verde: { nombre: 'Verde', numero: 3 },
-  azul: { nombre: 'Azul', numero: 5 },
-  violeta: { nombre: 'Violeta', numero: 6 },
-  gris: { nombre: 'Gris', numero: 9 },
+  rojo: { get nombre() { return t.reglas.colores.rojo; }, numero: 2 },
+  amarillo: { get nombre() { return t.reglas.colores.amarillo; }, numero: 4 },
+  verde: { get nombre() { return t.reglas.colores.verde; }, numero: 3 },
+  azul: { get nombre() { return t.reglas.colores.azul; }, numero: 5 },
+  violeta: { get nombre() { return t.reglas.colores.violeta; }, numero: 6 },
+  gris: { get nombre() { return t.reglas.colores.gris; }, numero: 9 },
 } as const;
 
 export type ColorRegla = keyof typeof COLORES_REGLA | '';
@@ -47,14 +51,14 @@ export function compilarPatron(patron: string): { prueba: Prueba; error?: undefi
   if (expresion) {
     try {
       const re = new RegExp(expresion.fuente, expresion.banderas);
-      return { prueba: (t) => re.test(t) };
+      return { prueba: (linea) => re.test(linea) };
     } catch (e) {
-      return { error: `La expresión no es válida (${(e as Error).message})` };
+      return { error: t.reglas.expresionNoValida((e as Error).message) };
     }
   }
   const buscado = patron.toLowerCase();
-  if (!buscado) return { error: 'Falta lo que tiene que llegar' };
-  return { prueba: (t) => t.toLowerCase().includes(buscado) };
+  if (!buscado) return { error: t.reglas.faltaPatron };
+  return { prueba: (linea) => linea.toLowerCase().includes(buscado) };
 }
 
 interface Lista {
@@ -102,8 +106,8 @@ export class Reglas {
 /** Para mostrarla en la lista: "pinta rojo · pausa · contesta «OK»". */
 export function resumenRegla(r: Regla): string {
   const partes: string[] = [];
-  if (r.color) partes.push(`pinta ${COLORES_REGLA[r.color].nombre.toLowerCase()}`);
-  if (r.pausar) partes.push('pausa');
-  if (r.responder) partes.push(`contesta «${r.responder}»`);
-  return partes.join(' · ') || 'no hace nada';
+  if (r.color) partes.push(t.reglas.pinta(COLORES_REGLA[r.color].nombre.toLowerCase()));
+  if (r.pausar) partes.push(t.reglas.pausa);
+  if (r.responder) partes.push(t.reglas.contesta(r.responder));
+  return partes.join(' · ') || t.reglas.nada;
 }
