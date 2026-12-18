@@ -813,6 +813,11 @@ button, input, select { font: inherit; color: inherit; }
 @media (max-width: 400px) {
   .monitor.varias .marca .ref { display: none; }
 }
+/* En los de 320 px, además, esos botones van más angostos y más juntos: si no, el globo baja a otro renglón */
+@media (max-width: 350px) {
+  .monitor.varias .cabecera { column-gap: 6px; }
+  .monitor.varias .cabecera .boton { padding: 0 10px; }
+}
 @media (prefers-reduced-motion: no-preference) {
   .led.parpadea { animation: parpadeo 900ms steps(2, jump-none) infinite; }
   @keyframes parpadeo { 50% { background: var(--cu-3); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .35); } }
