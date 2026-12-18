@@ -545,8 +545,9 @@ function crearPlaca(modo: string, info: SerialPortInfo, serial: EventTarget) {
   };
 
   // Desde la consola del navegador: desenchufar(), enchufar() y errorDeTrama() prueban esos caminos sin
-  // placa; ruido() manda unos bytes sueltos y romperRespuesta() hace que la próxima respuesta Modbus
-  // llegue con un bit cambiado
+  // placa; cortarLectura() termina la lectura con la placa enchufada, como Firefox con algunos drivers de
+  // WCH; ruido() manda unos bytes sueltos y romperRespuesta() hace que la próxima respuesta Modbus llegue
+  // con un bit cambiado
   const nuevaLectura = () =>
     new ReadableStream<Uint8Array>({
       start: (c) => void (controlador = c),
@@ -575,6 +576,12 @@ function crearPlaca(modo: string, info: SerialPortInfo, serial: EventTarget) {
       controlador?.error(new DOMException('Framing error.', 'FramingError'));
       puerto.readable = nuevaLectura();
     },
+    cortarLectura() {
+      // La placa sigue enchufada y mandando: lo que mande hasta que se cierre el puerto se pierde
+      const c = controlador;
+      controlador = null;
+      c?.close();
+    },
     ruido(n = 3) {
       entregar(Uint8Array.from({ length: n }, () => Math.floor(Math.random() * 256)), 0, n);
     },
@@ -599,8 +606,8 @@ let instalado = false;
 /**
  * Pone las placas de mentira en lugar del puerto serie. La primera es la del modo pedido (con el
  * adaptador de siempre, un CH340); las demás vienen detrás. Desde la consola del navegador:
- * desenchufar(2), enchufar(2), errorDeTrama(), ruido(5) y romperRespuesta() prueban esos caminos sin
- * placa (el número es la placa, en el orden en que se conectaron; sin número, la primera).
+ * desenchufar(2), enchufar(2), errorDeTrama(), cortarLectura(), ruido(5) y romperRespuesta() prueban esos
+ * caminos sin placa (el número es la placa, en el orden en que se conectaron; sin número, la primera).
  */
 export function instalar(modo: string): void {
   if (instalado) return;
@@ -614,6 +621,7 @@ export function instalar(modo: string): void {
     desenchufar: (n?: number) => placa(n).desenchufar(),
     enchufar: (n?: number) => placa(n).enchufar(),
     errorDeTrama: (n?: number) => placa(n).errorDeTrama(),
+    cortarLectura: (n?: number) => placa(n).cortarLectura(),
     ruido: (cuantos?: number, n?: number) => placa(n).ruido(cuantos),
     romperRespuesta: (n?: number) => placa(n).romperRespuesta(),
     placas: placas.map((p, i) => `${i + 1}: ${p.modo || 'horno'}`),

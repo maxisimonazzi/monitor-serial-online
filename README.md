@@ -53,7 +53,7 @@ Desde la raíz del repositorio:
 npm test
 ```
 
-Corre las pruebas del núcleo con el `node --test` de Node, sin dependencias. Comparan las sumas de control con los valores de sus especificaciones y revisan Modbus RTU, NMEA, el corte en líneas y en tramas, los escapes de la terminal, el envío en hex y lo que se exporta. No tocan el navegador ni el puerto: lo que se ve en pantalla se prueba con la placa simulada.
+Corre las pruebas del núcleo con el `node --test` de Node, sin dependencias. Comparan las sumas de control con los valores de sus especificaciones y revisan Modbus RTU, NMEA, el corte en líneas y en tramas, los escapes de la terminal, el envío en hex, lo que se exporta y qué hace el monitor cuando se corta la lectura, con un puerto de mentira. No tocan el navegador ni un puerto de verdad: lo que se ve en pantalla se prueba con la placa simulada.
 
 ## Atribuciones
 

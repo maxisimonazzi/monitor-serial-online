@@ -124,7 +124,7 @@ export class Monitor {
     this.puerto = new Puerto({
       datos: (bytes, t) => this.alRecibir(bytes, t),
       errorLinea: (nombre) => this.alErrorDeLinea(nombre),
-      perdido: (detalle) => this.alPerder(detalle),
+      perdido: (detalle, esperar) => this.alPerder(detalle, esperar),
     });
     this.registro.alCompletar = (t, texto) => {
       const valores = leerValores(texto);
@@ -525,10 +525,11 @@ export class Monitor {
     this.pedirDibujo();
   }
 
-  private alPerder(detalle: string): void {
+  private alPerder(detalle: string, esperar: boolean): void {
     this.pararSondeo();
     const info = this.puerto.info();
-    const vuelve = this.reconectar && info?.usbVendorId !== undefined && this.opciones !== null;
+    // Si el navegador cortó la lectura con la placa enchufada, al reabrir pasaría lo mismo: no se espera
+    const vuelve = esperar && this.reconectar && info?.usbVendorId !== undefined && this.opciones !== null;
     this.registro.agregarAviso(vuelve ? `${detalle}. Esperando que vuelva…` : detalle, ahora(), true);
     this.pedirDibujo();
     if (vuelve) {

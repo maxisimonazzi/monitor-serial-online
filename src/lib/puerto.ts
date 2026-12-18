@@ -25,8 +25,11 @@ export interface EventosPuerto {
   datos(bytes: Uint8Array, t: number): void;
   /** Un error de la línea que no corta la conexión (paridad, trama, desborde, break). */
   errorLinea(nombre: string): void;
-  /** El puerto se cerró sin que lo pidiéramos: se desenchufó la placa o falló el adaptador. */
-  perdido(detalle: string): void;
+  /**
+   * El puerto se cerró sin que lo pidiéramos. Con `esperar`, se desenchufó la placa o falló el adaptador
+   * y tiene sentido esperar que vuelva; sin él, el navegador cortó la lectura con la placa enchufada.
+   */
+  perdido(detalle: string, esperar: boolean): void;
 }
 
 /** Errores de lectura que no cierran el puerto: se avisa y se sigue leyendo. */
@@ -34,6 +37,12 @@ const RECUPERABLES = new Set(['BreakError', 'FramingError', 'ParityError', 'Buff
 
 /** Lo que guarda el navegador entre lecturas: con velocidades altas conviene que sobre. */
 const BUFFER = 256 * 1024;
+
+/**
+ * Cuánto se espera el aviso de desenchufe cuando la lectura termina sola. Firefox, hasta la 162, también
+ * la termina así al desenchufar, y el aviso llega aparte.
+ */
+const ESPERA_DESENCHUFE = 1000;
 
 /** Los puertos que tiene abiertos el monitor, en cualquiera de sus pestañas: otra no los puede abrir. */
 const enUso = new Set<SerialPort>();
@@ -56,6 +65,19 @@ export function resumen(op: Opciones): string {
   return `${op.baudios} ${op.datos}${op.paridad === 'none' ? 'N' : op.paridad === 'even' ? 'E' : 'O'}${op.parada}`;
 }
 
+/**
+ * Qué decir cuando el navegador termina la lectura con la placa enchufada. Firefox en Windows lo hace con
+ * algunos drivers de WCH: espera cada lectura con un tope que el driver no entiende, el driver la devuelve
+ * vacía y Firefox lo toma como fin de los datos (bug 2053974 de Mozilla). Chrome no termina la lectura así.
+ */
+export function mensajeLecturaCortada(agente: string, info: SerialPortInfo | null): string {
+  if (!/firefox\//i.test(agente)) return 'El navegador cortó la lectura con la placa enchufada';
+  if (info?.usbVendorId === 0x1a86 && /windows/i.test(agente)) {
+    return 'Firefox cortó la lectura con la placa enchufada. Pasa en Windows con algunos drivers de WCH (CH340, CH9102): probá con Chrome o Edge, o actualizá el driver';
+  }
+  return 'Firefox cortó la lectura con la placa enchufada. Probá con Chrome o Edge';
+}
+
 export class Puerto {
   private readonly eventos: EventosPuerto;
   private port: SerialPort | null = null;
@@ -66,6 +88,11 @@ export class Puerto {
   private escritor: WritableStreamDefaultWriter<Uint8Array> | null = null;
   private cerrando = false;
   private flujo: Opciones['flujo'] = 'none';
+  /** Si el navegador avisó que se desenchufó el puerto abierto. */
+  private desenchufado = false;
+  private readonly alDesenchufar = (): void => {
+    this.desenchufado = true;
+  };
   abierto = false;
 
   constructor(eventos: EventosPuerto) {
@@ -105,6 +132,8 @@ export class Puerto {
     });
     this.abierto = true;
     this.cerrando = false;
+    this.desenchufado = false;
+    port.addEventListener('disconnect', this.alDesenchufar);
     enUso.add(port);
     // DTR y RTS quedan como los dejó elegidos el usuario. Algunos adaptadores no los manejan: no es grave.
     await this.senales(senales).catch(() => {});
@@ -132,6 +161,7 @@ export class Puerto {
     } catch {
       // ya estaba cerrado
     }
+    this.port.removeEventListener('disconnect', this.alDesenchufar);
     enUso.delete(this.port);
     this.abierto = false;
     this.lectura = null;
@@ -203,14 +233,15 @@ export class Puerto {
 
   private async leer(port: SerialPort): Promise<void> {
     let perdido = '';
-    while (port.readable && !this.cerrando && !perdido) {
+    let terminoSola = false;
+    while (port.readable && !this.cerrando && !perdido && !terminoSola) {
       const lector = port.readable.getReader();
       this.lector = lector;
       try {
         for (;;) {
           const { value, done } = await lector.read();
           if (done) {
-            if (!this.cerrando) perdido = 'Se cerró la lectura';
+            terminoSola = !this.cerrando;
             break;
           }
           if (value?.length) this.eventos.datos(value, ahora());
@@ -226,14 +257,32 @@ export class Puerto {
       }
     }
     if (this.cerrando) return;
+    // Si la lectura terminó sola, puede ser que se desenchufó (Firefox hasta la 162) o que el navegador la cortó
+    const cortada = terminoSola && !(await this.seDesenchufo(port));
+    if (this.cerrando) return;
     // Se perdió el puerto sin que lo cerráramos
     this.abierto = false;
     enUso.delete(port);
+    port.removeEventListener('disconnect', this.alDesenchufar);
     try {
       await port.close();
     } catch {
       // ya estaba cerrado
     }
-    this.eventos.perdido(perdido || 'Se desconectó la placa');
+    if (cortada) this.eventos.perdido(mensajeLecturaCortada(agente(), port.getInfo()), false);
+    else this.eventos.perdido(perdido || 'Se desconectó la placa', true);
   }
+
+  /** Espera un poco el aviso de que se desenchufó el puerto. */
+  private async seDesenchufo(port: SerialPort): Promise<boolean> {
+    const hasta = ahora() + ESPERA_DESENCHUFE;
+    while (!this.desenchufado && port.connected !== false && !this.cerrando && ahora() < hasta) {
+      await new Promise((listo) => setTimeout(listo, 50));
+    }
+    return this.desenchufado || port.connected === false;
+  }
+}
+
+function agente(): string {
+  return typeof navigator === 'undefined' ? '' : navigator.userAgent;
 }
