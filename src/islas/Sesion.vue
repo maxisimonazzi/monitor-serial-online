@@ -1067,8 +1067,8 @@ onBeforeUnmount(() => {
               />
             </div>
             <div class="ir-hora">
-              <label for="hora-ir">{{ t.sesion.buscar.irA }}</label>
-              <input id="hora-ir" v-model="horaIr" type="time" step="1" :title="t.sesion.buscar.ayudaHora" @keydown.enter.prevent="irAHora" />
+              <label :for="`${uid}-hora`">{{ t.sesion.buscar.irA }}</label>
+              <input :id="`${uid}-hora`" v-model="horaIr" type="time" step="1" :title="t.sesion.buscar.ayudaHora" @keydown.enter.prevent="irAHora" />
               <button
                 class="boton boton-sec boton-mini"
                 type="button"
