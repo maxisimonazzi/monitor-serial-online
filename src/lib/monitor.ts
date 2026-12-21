@@ -758,16 +758,16 @@ export class Monitor {
     if (vista === 'grafico') {
       // El eje del tiempo corre aunque no lleguen datos
       this.relojGrafico = window.setInterval(() => this.pedirGrafico(), 250);
-      requestAnimationFrame(() => this.grafico?.dibujar(this.pausadoEn || ahora()));
+      this.redibujarGrafico();
     } else {
       this.consola?.ponerModo(vista);
       this.consola?.pedirDibujo();
     }
   }
 
-  /** Vuelve a dibujar el gráfico aunque esté en pausa (por ejemplo, al prender o apagar una serie). */
+  /** Vuelve a dibujar el gráfico de cero, aunque esté en pausa (por ejemplo, al prender o apagar una serie). */
   redibujarGrafico(): void {
-    if (this.vista === 'grafico') requestAnimationFrame(() => this.grafico?.dibujar(this.pausadoEn || ahora()));
+    if (this.vista === 'grafico') requestAnimationFrame(() => this.grafico?.dibujar(this.pausadoEn || ahora(), true));
   }
 
   ponerHora(hora: Hora): void {
