@@ -16,6 +16,16 @@ const AIRE = 14;
 /** El margen se achica recién cuando hace este rato que alcanza con uno más angosto. */
 const ESPERA_ACHICAR = 30_000;
 
+/** Los renglones que puede tener la grilla, pase lo que pase. Lo normal son entre tres y siete. */
+const MAX_RENGLONES = 10;
+/** Lo más grande que se dibuja, positivo o negativo: con números mayores, las cuentas del eje dan infinito. */
+const VALOR_MAXIMO = 1e307;
+
+/** El valor, sin pasarse de lo más grande que se dibuja. */
+function conTope(v: number): number {
+  return Math.max(-VALOR_MAXIMO, Math.min(VALOR_MAXIMO, v));
+}
+
 /** Los formatos de los números del eje Y, uno por cantidad de decimales: se arma cada uno la primera vez. */
 const formatosEje = new Map<number, (n: number) => string>();
 
@@ -125,8 +135,9 @@ export class VistaGrafico {
       for (let i = 0; i < s.cantidad; i++) {
         const m = this.series.muestra(s, i);
         if (m.t < desde || !Number.isFinite(m.v)) continue;
-        if (m.v < min) min = m.v;
-        if (m.v > max) max = m.v;
+        const v = conTope(m.v);
+        if (v < min) min = v;
+        if (v > max) max = v;
       }
     }
     if (!Number.isFinite(min)) {
@@ -137,13 +148,20 @@ export class VistaGrafico {
       min -= margen;
       max += margen;
     } else {
-      const margen = (max - min) * 0.08;
+      // Un número guarda unas 16 cifras: el que le sigue a 10.000.000.000.000.000 termina en 2, y no hay
+      // ninguno en el medio. El margen mide por lo menos varias veces esa distancia: si no, con dos números
+      // enormes casi iguales el paso saldría más chico que ella y habría renglones con el mismo número
+      const distancia = Math.max(Math.abs(min), Math.abs(max)) * Number.EPSILON;
+      const margen = Math.max((max - min) * 0.08, distancia * 8);
       min -= margen;
       max += margen;
     }
+    // La grilla va de un múltiplo del paso a otro
     const paso = pasoRedondo(max - min, 5);
-    const yDesde = Math.floor(min / paso) * paso;
-    const yHasta = Math.ceil(max / paso) * paso;
+    const primero = Math.floor(min / paso);
+    const ultimo = Math.ceil(max / paso);
+    const yDesde = primero * paso;
+    const yHasta = ultimo * paso;
 
     // Los números del eje Y dicen cuánto lugar hace falta a la izquierda. Como todos llevan los mismos
     // decimales, el más largo está en una de las dos puntas
@@ -163,7 +181,11 @@ export class VistaGrafico {
     c.fillStyle = color('--silk-3');
     c.textAlign = 'right';
     c.textBaseline = 'middle';
-    for (let v = yDesde; v <= yHasta + paso / 2; v += paso) {
+    // Los renglones se cuentan antes de empezar. Sumando el paso hasta llegar a `yHasta` podía no terminar
+    // nunca: a un número enorme, sumarle uno muy chico lo deja igual
+    const renglones = Math.min(ultimo - primero, MAX_RENGLONES);
+    for (let i = 0; i <= renglones; i++) {
+      const v = (primero + i) * paso;
       const py = Math.round(y(v)) + 0.5;
       c.beginPath();
       c.moveTo(izq, py);
@@ -217,8 +239,9 @@ export class VistaGrafico {
         levantado = true;
         continue;
       }
-      if (levantado) c.moveTo(x(m.t), y(m.v));
-      else c.lineTo(x(m.t), y(m.v));
+      const py = y(conTope(m.v));
+      if (levantado) c.moveTo(x(m.t), py);
+      else c.lineTo(x(m.t), py);
       levantado = false;
     }
     c.stroke();

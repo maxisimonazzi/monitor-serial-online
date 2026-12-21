@@ -1,5 +1,6 @@
 // El gráfico, dibujado en un canvas de mentira que anota dónde cae cada cosa: los números del eje Y tienen
-// que entrar enteros, y la grilla, las curvas y el tiempo, empezar donde termina su margen.
+// que entrar enteros, y la grilla, las curvas y el tiempo, empezar donde termina su margen. Y se tiene que
+// poder dibujar cualquier número que llegue, por más grande o más chico que sea.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,6 +12,10 @@ import { VistaGrafico } from '../src/lib/vista-grafico.ts';
 const GRANDE = 1074;
 const CELULAR = 252;
 
+/** Entre qué alturas van la grilla y las curvas, en un canvas de 300 px. */
+const ARRIBA = 12;
+const ABAJO = 272;
+
 /** En la letra del eje todos los caracteres miden lo mismo. */
 const mide = (texto: string) => texto.length * 8.4;
 
@@ -18,20 +23,24 @@ function graficoDePrueba(ancho: number) {
   const series = new Series();
   let textos: { texto: string; desde: number; hasta: number; numero: boolean }[] = [];
   let grilla: number[] = [];
+  let curva: number[] = [];
   let recorte = NaN;
   const nada = () => {};
   const c = {
     textAlign: '',
     measureText: (texto: string) => ({ width: mide(texto) }),
     fillText(texto: string, x: number, _y: number, maximo = Infinity) {
+      // Un gráfico lleva menos de veinte textos. Sin este tope, si la grilla no termina, la prueba tampoco
+      assert.ok(textos.length < 100, 'el gráfico se termina de dibujar');
       const largo = Math.min(mide(texto), maximo);
       const desde = x - (c.textAlign === 'right' ? largo : largo / 2);
       textos.push({ texto, desde, hasta: desde + largo, numero: /^-?\d/.test(texto) });
     },
     // Lo que se dibuja antes del recorte es la grilla; después, las curvas
-    moveTo: (x: number) => void (Number.isNaN(recorte) && grilla.push(x)),
+    moveTo: (x: number, y: number) => void (Number.isNaN(recorte) ? grilla.push(x) : curva.push(y)),
+    lineTo: (_x: number, y: number) => void (Number.isNaN(recorte) || curva.push(y)),
     rect: (x: number) => void (recorte = x),
-    setTransform: nada, clearRect: nada, beginPath: nada, lineTo: nada, stroke: nada, save: nada, clip: nada, restore: nada, setLineDash: nada,
+    setTransform: nada, clearRect: nada, beginPath: nada, stroke: nada, save: nada, clip: nada, restore: nada, setLineDash: nada,
   };
   const g = globalThis as unknown as { window: unknown; getComputedStyle: unknown };
   g.window = globalThis;
@@ -44,10 +53,11 @@ function graficoDePrueba(ancho: number) {
     dibujar(ahora: number, deCero = false) {
       textos = [];
       grilla = [];
+      curva = [];
       recorte = NaN;
       vista.dibujar(ahora, deCero);
       assert.deepEqual([...new Set(grilla)], [recorte], 'la grilla y las curvas empiezan en el mismo lugar');
-      return { margen: recorte, numeros: textos.filter((x) => x.numero), tiempo: textos.filter((x) => !x.numero) };
+      return { margen: recorte, numeros: textos.filter((x) => x.numero), tiempo: textos.filter((x) => !x.numero), curva };
     },
   };
 }
@@ -136,5 +146,60 @@ test('gráfico: las marcas del tiempo no se pisan, tampoco en un celular con nú
         for (let i = 1; i < tiempo.length; i++) assert.ok(tiempo[i].desde > tiempo[i - 1].hasta, donde);
       }
     }
+  }
+});
+
+test('gráfico: la grilla va de un número redondo a otro', () => {
+  const casos: [desde: number, hasta: number, numeros: string[]][] = [
+    [3, 980, ['-500', '0', '500', '1.000', '1.500']],
+    [-0.31, 0.24, ['-0,4', '-0,2', '0,0', '0,2', '0,4']],
+    [1013.1, 1013.4, ['1.013,0', '1.013,1', '1.013,2', '1.013,3', '1.013,4', '1.013,5']],
+  ];
+  for (const [desde, hasta, numeros] of casos) {
+    const g = graficoDePrueba(GRANDE);
+    g.agregar(0, desde);
+    g.agregar(12_000, hasta);
+    assert.deepEqual(g.dibujar(12_000).numeros.map((n) => n.texto), numeros);
+  }
+});
+
+/** Dibuja esos valores, uno por segundo, y revisa que el gráfico salga entero. Devuelve la altura de cada uno. */
+function revisar(valores: number[]): number[] {
+  const g = graficoDePrueba(GRANDE);
+  valores.forEach((v, i) => g.agregar(i * 1000, v));
+  const { numeros, curva } = g.dibujar(10_000);
+  const cuales = valores.join(' y ');
+  assert.ok(numeros.length >= 3 && numeros.length <= 7, `${numeros.length} renglones con ${cuales}`);
+  assert.equal(new Set(numeros.map((n) => n.texto)).size, numeros.length, `ningún número repetido con ${cuales}`);
+  for (const n of numeros) assert.ok(n.desde >= 0, `ninguno se sale por el borde con ${cuales}`);
+  assert.equal(curva.length, valores.length, `están todos los puntos con ${cuales}`);
+  for (const y of curva) assert.ok(y >= ARRIBA && y <= ABAJO, `los puntos caen adentro con ${cuales}`);
+  return curva;
+}
+
+test('gráfico: dos números enormes casi iguales no lo cuelgan, y se nota cuál es el más grande', () => {
+  // Cada pareja es un número y el que le sigue: entre los dos, la computadora no puede guardar ninguno más
+  const parejas = [
+    [10_000_000_000_000_000, 10_000_000_000_000_002],
+    [9_007_199_254_740_991, 9_007_199_254_740_992],
+    [8_388_608, 8_388_608.000000002],
+    [1e300, 1.0000000000000002e300],
+  ];
+  for (const [menor, mayor] of parejas) {
+    const [a, b] = revisar([menor, mayor]);
+    assert.ok(a - b > 5, `${mayor} va más arriba que ${menor}`);
+    const [c, d] = revisar([-menor, -mayor]);
+    assert.ok(d - c > 5, `${-mayor} va más abajo que ${-menor}`);
+  }
+});
+
+test('gráfico: se dibujan también los números más grandes y los más chicos que pueden llegar', () => {
+  const { MAX_VALUE: maximo, MIN_VALUE: minimo } = Number;
+  for (const v of [maximo, 1.6e308, 1e307, 1e-300, minimo]) {
+    revisar([v]);
+    revisar([-v]);
+    revisar([-v, v]);
+    revisar([0, v]);
+    revisar([-v, 23.5]);
   }
 });
